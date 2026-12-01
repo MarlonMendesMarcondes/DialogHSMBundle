@@ -55,7 +55,7 @@ class SendWhatsAppType extends AbstractType
                 'required'    => false,
                 // Sem 'data': essa opção sobrescreve o valor salvo ao abrir a edição, e salvar a
                 // ação (ex.: para trocar o payload) gravava 0 sem o usuário perceber.
-                'empty_data'  => 0,
+                'empty_data'  => '0', // formato de exibição (texto): 0 inteiro invalidava o campo em branco
                 'constraints' => [new Range(['min' => 0, 'max' => 60])],
                 'help'        => 'dialoghsm.campaign.send_delay.help',
             ]
@@ -76,7 +76,7 @@ class SendWhatsAppType extends AbstractType
                 'required'    => false,
                 // Sem 'data': essa opção sobrescreve o valor salvo ao abrir a edição, e salvar a
                 // ação (ex.: para trocar o payload) gravava 0 sem o usuário perceber.
-                'empty_data'  => 0,
+                'empty_data'  => '0', // formato de exibição (texto): 0 inteiro invalidava o campo em branco
                 'constraints' => [new Range(['min' => 0, 'max' => 10000])],
                 'help'        => 'dialoghsm.campaign.batch_limit.help',
             ]
@@ -91,8 +91,10 @@ class SendWhatsAppType extends AbstractType
 
             if (array_key_exists('payload_data', $data)) {
                 $data['payload_data'] = self::normalizePayloadData($data['payload_data']);
-                $event->setData($data);
             }
+
+            $data = self::normalizeIntegerFields($data);
+            $event->setData($data);
 
             // Migrate old fields to payload_data if needed
             if (!isset($data['payload_data']) && (isset($data['template_name']) || isset($data['body_params']))) {
@@ -127,6 +129,35 @@ class SendWhatsAppType extends AbstractType
                 $event->setData($data);
             }
         });
+    }
+
+    /**
+     * Campos IntegerType das ações de envio (diretas, fila e lotes programados).
+     */
+    public const INTEGER_FIELDS = ['send_delay', 'batch_limit', 'paced_lot_size', 'paced_lot_interval'];
+
+    /**
+     * No "Adicionar" do modal, o EventController do core usa o próprio POST como dado inicial do
+     * formulário. Campo numérico deixado em branco chega como '' e o IntegerType não converte texto
+     * vazio: lança no meio do setData, o campo fica travado e o redesenho do modal vira "A cycle was
+     * detected" (500). Vazio ou não numérico vira null (o campo usa o empty_data); número em texto vira int.
+     *
+     * @param array<string, mixed> $data
+     *
+     * @return array<string, mixed>
+     */
+    public static function normalizeIntegerFields(array $data): array
+    {
+        foreach (self::INTEGER_FIELDS as $field) {
+            if (!array_key_exists($field, $data) || null === $data[$field] || is_int($data[$field])) {
+                continue;
+            }
+
+            $value        = is_string($data[$field]) ? trim($data[$field]) : $data[$field];
+            $data[$field] = is_numeric($value) ? (int) $value : null;
+        }
+
+        return $data;
     }
 
     /**
