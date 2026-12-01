@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace MauticPlugin\DialogHSMBundle\Form\Type;
 
 use Mautic\CoreBundle\Form\Type\SortableListType;
+use Mautic\LeadBundle\Form\Type\LeadFieldsType;
+use MauticPlugin\DialogHSMBundle\EventListener\CampaignSubscriber;
 use Symfony\Component\Form\Extension\Core\Type\HiddenType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\FormBuilderInterface;
@@ -60,6 +62,24 @@ trait TemplateFieldsTrait
         // "buttons": {"1": "..."}}. Um campo por variável não cabe num form estático, porque a
         // quantidade depende do template escolhido.
         $builder->add('hsm_params', HiddenType::class, ['required' => false]);
+
+        // Destinatário: vazio = telefone principal do contato. Um campo escolhido (ex.: telefone do
+        // responsável financeiro) troca o número só neste envio, sem alterar o contato.
+        $builder->add(
+            CampaignSubscriber::RECIPIENT_PHONE_FIELD,
+            LeadFieldsType::class,
+            [
+                'label'       => 'dialoghsm.campaign.recipient_phone_field',
+                'label_attr'  => ['class' => 'control-label'],
+                'required'    => false,
+                'placeholder' => 'dialoghsm.campaign.recipient_phone_field.default',
+                'attr'        => [
+                    'class'   => 'form-control',
+                    'tooltip' => 'dialoghsm.campaign.recipient_phone_field.tooltip',
+                ],
+                'help'        => 'dialoghsm.campaign.recipient_phone_field.help',
+            ]
+        );
 
         // O Payload Data continua disponível para o que o seletor não cobre (ex.:
         // limited_time_offer). Os campos acima têm prioridade sobre um rótulo repetido aqui.

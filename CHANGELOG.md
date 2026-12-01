@@ -2,6 +2,9 @@
 
 Um bloco por dia, do mais novo para o mais antigo. Formato fixo: `## AAAA-MM-DD` e uma linha `- ` por mudança (a aba Atualizações da configuração do plugin lê este arquivo).
 
+## 2026-12-01
+- Opção "Enviar para" nas ações de envio: manda para o telefone de um campo do contato (ex.: responsável financeiro) em vez do telefone principal
+
 ## 2026-11-27
 - Configuração do plugin separada em abas: Conexão, Filas e velocidade, Lotes programados, Proteções de envio, Saldo e alertas, Logs e Atualizações (este histórico)
 - Lotes programados na ação de fila (Batch — lotes programados)

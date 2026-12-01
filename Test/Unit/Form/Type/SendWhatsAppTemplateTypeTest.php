@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use Mautic\LeadBundle\Form\Type\LeadFieldsType;
+use MauticPlugin\DialogHSMBundle\EventListener\CampaignSubscriber;
 use MauticPlugin\DialogHSMBundle\Form\Type\SendWhatsAppTemplateQueueType;
 use MauticPlugin\DialogHSMBundle\Form\Type\SendWhatsAppTemplateType;
 use PHPUnit\Framework\TestCase;
@@ -57,5 +59,13 @@ class SendWhatsAppTemplateTypeTest extends TestCase
         }
         $this->assertArrayNotHasKey('send_delay', $fields);
         $this->assertSame('dialoghsm_send_whatsapp_template_queue', (new SendWhatsAppTemplateQueueType())->getBlockPrefix());
+    }
+
+    public function testBothFormsOfferTheRecipientPhoneField(): void
+    {
+        foreach ([new SendWhatsAppTemplateType(), new SendWhatsAppTemplateQueueType()] as $type) {
+            $fields = $this->build($type);
+            $this->assertSame(LeadFieldsType::class, $fields[CampaignSubscriber::RECIPIENT_PHONE_FIELD] ?? null);
+        }
     }
 }

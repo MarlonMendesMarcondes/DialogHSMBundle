@@ -69,6 +69,13 @@ class CampaignSubscriber implements EventSubscriberInterface
     private const TEMPLATE_FORM_THEME = '@DialogHSM/FormTheme/template_action.html.twig';
 
     /**
+     * Propriedade da ação com o alias do campo do contato que recebe a mensagem, para quando o
+     * destinatário não é o próprio contato (ex.: responsável financeiro do aluno). Vazia = o
+     * telefone principal do contato (mobile, ou phone se mobile vazio).
+     */
+    public const RECIPIENT_PHONE_FIELD = 'recipient_phone_field';
+
+    /**
      * Política de falhas deste subscriber — dois tipos, tratamentos opostos:
      *
      * 1. Erro de montagem da ação (integração, número, API key, fila, payload ou qualquer
@@ -640,8 +647,10 @@ class CampaignSubscriber implements EventSubscriberInterface
                 continue;
             }
 
-            $phone        = $this->normalizePhone((string) ($contact->getLeadPhoneNumber() ?? ''));
-            $payloadData  = $this->buildPayloadFromConfig($config, $contact->getProfileFields(), $contact, TemplateVariableResolver::segmentsOf($campaignEvent->getCampaign()));
+            $profileFields = $contact->getProfileFields();
+            $phoneField    = self::recipientPhoneField($config);
+            $phone         = $this->normalizePhone($this->recipientPhone($contact, $profileFields, $phoneField));
+            $payloadData   = $this->buildPayloadFromConfig($config, $profileFields, $contact, TemplateVariableResolver::segmentsOf($campaignEvent->getCampaign()));
             $templateName = $this->templateNameFrom($payloadData);
 
             if ('' === $templateName) {
@@ -657,7 +666,7 @@ class CampaignSubscriber implements EventSubscriberInterface
                     $phone ?: 'unknown',
                     $templateName,
                     $whatsAppNumber->getName() ?? '',
-                    'invalid_phone: '.($phone ?: '(empty)'),
+                    'invalid_phone: '.($phone ?: '(empty)').(null !== $phoneField ? sprintf(' (campo %s)', $phoneField) : ''),
                     $campaignId,
                     $campaignEventId,
                 );
@@ -1113,6 +1122,34 @@ class CampaignSubscriber implements EventSubscriberInterface
         }
 
         return $cleaned;
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     */
+    private static function recipientPhoneField(array $config): ?string
+    {
+        $alias = trim((string) ($config[self::RECIPIENT_PHONE_FIELD] ?? ''));
+
+        return '' === $alias ? null : $alias;
+    }
+
+    /**
+     * Telefone do destinatário: o do campo escolhido na ação ou, sem campo, o principal do contato.
+     * Com campo escolhido não há fallback para o mobile: campo vazio vira invalid_phone, para a
+     * mensagem nunca ir para quem não devia (ex.: cobrança no WhatsApp do aluno).
+     *
+     * @param array<string, mixed>|null $profileFields
+     */
+    private function recipientPhone(Lead $contact, ?array $profileFields, ?string $phoneField): string
+    {
+        if (null === $phoneField) {
+            return (string) ($contact->getLeadPhoneNumber() ?? '');
+        }
+
+        $value = $profileFields[$phoneField] ?? $contact->getFieldValue($phoneField);
+
+        return is_scalar($value) ? (string) $value : '';
     }
 
     /**

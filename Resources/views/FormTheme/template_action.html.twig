@@ -15,6 +15,7 @@
         paramsField: form.hsm_params,
     } %}
 
+    {% if form.recipient_phone_field is defined %}{{ form_row(form.recipient_phone_field) }}{% endif %}
     {% if form.queue_override is defined %}{{ form_row(form.queue_override) }}{% endif %}
     {# Lotes programados: cada campo em sua coluna, porque o data-show-on do core oculta o
        [class*="col-"] mais próximo — sem ela sumiria o formulário inteiro #}

@@ -128,12 +128,15 @@ class CampaignSubscriberActionTest extends TestCase
         return $mock;
     }
 
-    private function buildContact(string $phone = '+5511999999999', int $id = 1): Lead&MockObject
+    /**
+     * @param array<string, mixed> $profileFields
+     */
+    private function buildContact(string $phone = '+5511999999999', int $id = 1, array $profileFields = []): Lead&MockObject
     {
         $mock = $this->createMock(Lead::class);
         $mock->method('getLeadPhoneNumber')->willReturn($phone);
         $mock->method('getId')->willReturn($id);
-        $mock->method('getProfileFields')->willReturn([]);
+        $mock->method('getProfileFields')->willReturn($profileFields);
 
         return $mock;
     }
@@ -2674,5 +2677,102 @@ class CampaignSubscriberActionTest extends TestCase
         $event->expects($this->never())->method('passWithError');
 
         $this->subscriber->onCampaignTriggerAction($event);
+    }
+
+    // -------------------------------------------------------------------------
+    // Testes: "Enviar para" — telefone do destinatário vindo de um campo do contato
+    // -------------------------------------------------------------------------
+
+    public function testDirectSendUsesRecipientPhoneFieldInsteadOfMainPhone(): void
+    {
+        $this->enableIntegration();
+        $this->mockNumberModel->method('getEntity')->willReturn($this->buildWhatsAppNumber());
+
+        $contact = $this->buildContact('+5511999999999', 7, ['telefone_responsavel' => '(44) 98888-7777']);
+        $event   = $this->buildPendingEvent('dialoghsm.send_whatsapp', [7 => $contact], [
+            CampaignSubscriber::RECIPIENT_PHONE_FIELD => 'telefone_responsavel',
+        ]);
+
+        $capturedBatch = null;
+        $this->mockDirectBatchHandler
+            ->expects($this->once())
+            ->method('__invoke')
+            ->willReturnCallback(function (SendWhatsAppDirectBatchMessage $batch) use (&$capturedBatch): void {
+                $capturedBatch = $batch;
+            });
+
+        $event->expects($this->once())->method('pass');
+
+        $this->subscriber->onCampaignTriggerAction($event);
+
+        $this->assertSame('+5544988887777', $capturedBatch->items[0]->phone);
+    }
+
+    public function testRecipientPhoneFieldEmptyFailsWithoutFallingBackToMainPhone(): void
+    {
+        $this->enableIntegration();
+        $this->mockNumberModel->method('getEntity')->willReturn($this->buildWhatsAppNumber());
+
+        // Contato com celular válido, mas sem o telefone do responsável: não pode ir para o aluno
+        $contact = $this->buildContact('+5511999999999', 8, ['telefone_responsavel' => '']);
+        $event   = $this->buildPendingEvent('dialoghsm.send_whatsapp', [8 => $contact], [
+            CampaignSubscriber::RECIPIENT_PHONE_FIELD => 'telefone_responsavel',
+        ]);
+
+        $event->expects($this->once())
+            ->method('passWithError')
+            ->with($this->anything(), 'dialoghsm.campaign.error.invalid_phone');
+        $event->expects($this->never())->method('pass');
+        $this->mockDirectBatchHandler->expects($this->never())->method('__invoke');
+
+        $this->subscriber->onCampaignTriggerAction($event);
+    }
+
+    public function testEmptyRecipientPhoneFieldKeepsMainPhone(): void
+    {
+        $this->enableIntegration();
+        $this->mockNumberModel->method('getEntity')->willReturn($this->buildWhatsAppNumber());
+
+        $contact = $this->buildContact('+5511999999999', 9, ['telefone_responsavel' => '+5544988887777']);
+        $event   = $this->buildPendingEvent('dialoghsm.send_whatsapp', [9 => $contact], [
+            CampaignSubscriber::RECIPIENT_PHONE_FIELD => '',
+        ]);
+
+        $capturedBatch = null;
+        $this->mockDirectBatchHandler
+            ->method('__invoke')
+            ->willReturnCallback(function (SendWhatsAppDirectBatchMessage $batch) use (&$capturedBatch): void {
+                $capturedBatch = $batch;
+            });
+
+        $this->subscriber->onCampaignTriggerAction($event);
+
+        $this->assertSame('+5511999999999', $capturedBatch->items[0]->phone);
+    }
+
+    public function testQueueSendUsesRecipientPhoneField(): void
+    {
+        $this->enableIntegration();
+        $this->mockNumberModel->method('getEntity')->willReturn($this->buildWhatsAppNumber());
+
+        $contact = $this->buildContact('+5511999999999', 10, ['telefone_responsavel' => '5544988887777']);
+        $event   = $this->buildPendingEvent('dialoghsm.send_whatsapp_queue', [10 => $contact], [
+            CampaignSubscriber::RECIPIENT_PHONE_FIELD => 'telefone_responsavel',
+        ]);
+
+        $capturedMessage = null;
+        $this->mockBus
+            ->expects($this->once())
+            ->method('dispatch')
+            ->willReturnCallback(function (SendWhatsAppMessage $msg) use (&$capturedMessage): Envelope {
+                $capturedMessage = $msg;
+
+                return new Envelope($msg);
+            });
+
+        $this->subscriber->onCampaignTriggerActionQueue($event);
+
+        $this->assertSame('+5544988887777', $capturedMessage->phone);
+        $this->assertSame(10, $capturedMessage->leadId);
     }
 }
