@@ -3,6 +3,7 @@
 Um bloco por dia, do mais novo para o mais antigo. Formato fixo: `## AAAA-MM-DD` e uma linha `- ` por mudança (a aba Atualizações da configuração do plugin lê este arquivo).
 
 ## 2026-12-01
+- Correção: erro 500 ao abrir ou salvar a ação de envio quando o Payload Data chegava em formato inválido
 - Opção "Enviar para" nas ações de envio: manda para o telefone de um campo do contato (ex.: responsável financeiro) em vez do telefone principal
 
 ## 2026-11-27

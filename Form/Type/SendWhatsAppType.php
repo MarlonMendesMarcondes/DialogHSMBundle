@@ -89,6 +89,11 @@ class SendWhatsAppType extends AbstractType
                 return;
             }
 
+            if (array_key_exists('payload_data', $data)) {
+                $data['payload_data'] = self::normalizePayloadData($data['payload_data']);
+                $event->setData($data);
+            }
+
             // Migrate old fields to payload_data if needed
             if (!isset($data['payload_data']) && (isset($data['template_name']) || isset($data['body_params']))) {
                 $list = [];
@@ -114,6 +119,44 @@ class SendWhatsAppType extends AbstractType
                 $event->setData($data);
             }
         });
+
+        $builder->addEventListener(FormEvents::PRE_SUBMIT, function (FormEvent $event): void {
+            $data = $event->getData();
+            if (is_array($data) && array_key_exists('payload_data', $data)) {
+                $data['payload_data'] = self::normalizePayloadData($data['payload_data']);
+                $event->setData($data);
+            }
+        });
+    }
+
+    /**
+     * Deixa o payload_data no formato que o SortableListTransformer do core aceita: null ou array
+     * com 'list' array. Em qualquer outro formato (texto, número, 'list' texto) o transformer lança
+     * TypeError no meio do setData; o formulário fica travado e a chamada seguinte vira
+     * "A cycle was detected" (500 no modal da ação). Texto com JSON de lista é aproveitado; o resto
+     * vira lista vazia.
+     *
+     * @return array<mixed>|null
+     */
+    public static function normalizePayloadData(mixed $value): ?array
+    {
+        if (null === $value) {
+            return null;
+        }
+
+        if (is_string($value)) {
+            $value = json_decode($value, true);
+        }
+
+        if (!is_array($value)) {
+            return ['list' => []];
+        }
+
+        if (array_key_exists('list', $value) && !is_array($value['list'])) {
+            $value['list'] = [];
+        }
+
+        return $value;
     }
 
     public function getBlockPrefix(): string
