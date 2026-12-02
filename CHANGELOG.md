@@ -2,6 +2,9 @@
 
 Um bloco por dia, do mais novo para o mais antigo. Formato fixo: `## AAAA-MM-DD` e uma linha `- ` por mudança (a aba Atualizações da configuração do plugin lê este arquivo).
 
+## 2026-12-02
+- Mensagens de campanha desativada param de circular na fila depois de 3 dias sem reativação: o envio é descartado e o log fica como falha (prazo em Proteções de envio; 0 = esperar sempre)
+
 ## 2026-12-01
 - Correção: erro 500 ao clicar em "Adicionar" na ação de envio com "Atraso entre envios", "Limite por lote" ou campos de lote em branco
 - Correção: erro 500 ao abrir ou salvar a ação de envio quando o Payload Data chegava em formato inválido

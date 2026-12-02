@@ -912,7 +912,11 @@ class SendWhatsAppMessageHandlerTest extends TestCase
         $this->mockBus->expects($this->once())
             ->method('dispatch')
             ->willReturnCallback(function (object $dispatched, array $stamps) use ($message): Envelope {
-                $this->assertSame($message, $dispatched);
+                $this->assertInstanceOf(SendWhatsAppMessage::class, $dispatched);
+                $this->assertSame($message->leadId, $dispatched->leadId);
+                $this->assertSame($message->campaignEventId, $dispatched->campaignEventId);
+                // Primeira pausa: a contagem do prazo começa agora
+                $this->assertEqualsWithDelta(time(), $dispatched->inactiveCampaignSince, 5);
                 $amqp  = array_values(array_filter($stamps, fn ($s) => $s instanceof AmqpStamp));
                 $delay = array_values(array_filter($stamps, fn ($s) => $s instanceof DelayStamp));
                 $this->assertSame('wpp_unimax_lote', $amqp[0]->getRoutingKey());
@@ -925,6 +929,91 @@ class SendWhatsAppMessageHandlerTest extends TestCase
 
         $this->assertTrue($result['paused']);
         $this->assertFalse($result['success']);
+    }
+
+    public function testInactiveCampaignKeepsPauseStartAcrossRequeues(): void
+    {
+        $this->campaignStatus = CampaignActivityChecker::INACTIVE;
+        $this->queueContext->setCurrentQueueName('wpp_unimax_lote');
+        $since   = time() - 86400;
+        $message = $this->makeMessageWithCampaign()->withInactiveCampaignSince($since);
+
+        $this->mockApi->expects($this->never())->method('sendMessage');
+        $this->mockBus->expects($this->once())
+            ->method('dispatch')
+            ->willReturnCallback(function (object $dispatched) use ($since): Envelope {
+                $this->assertSame($since, $dispatched->inactiveCampaignSince, 'a volta pela fila de atraso não pode zerar o prazo');
+
+                return new Envelope($dispatched);
+            });
+
+        $this->assertTrue(($this->handler)($message)['paused']);
+    }
+
+    public function testInactiveCampaignPastMaxWaitDiscardsMessageAndLogsReason(): void
+    {
+        $this->campaignStatus = CampaignActivityChecker::INACTIVE;
+        $this->queueContext->setCurrentQueueName('wpp_unimax_lote');
+        $message = $this->makeMessageWithCampaign()->withInactiveCampaignSince(time() - 3 * 86400 - 60);
+
+        $this->mockApi->expects($this->never())->method('sendMessage');
+        $this->mockBus->expects($this->never())->method('dispatch');
+        $this->mockEntityManager->expects($this->once())
+            ->method('persist')
+            ->with($this->callback(fn (MessageLog $log) => MessageLog::STATUS_FAILED === $log->getStatus()
+                && str_contains((string) $log->getErrorMessage(), 'Campanha desativada há mais de 3 dias')));
+
+        $result = ($this->handler)($message);
+
+        $this->assertFalse($result['success']);
+        $this->assertArrayNotHasKey('paused', $result);
+    }
+
+    public function testInactiveCampaignMaxWaitZeroWaitsIndefinitely(): void
+    {
+        $this->campaignStatus = CampaignActivityChecker::INACTIVE;
+        $this->queueContext->setCurrentQueueName('wpp_unimax_lote');
+        $handler = $this->makeHandlerWithSettings(['inactive_campaign_max_days' => 0]);
+
+        $this->mockApi->expects($this->never())->method('sendMessage');
+        $this->mockBus->expects($this->once())->method('dispatch')
+            ->willReturnCallback(fn (object $m) => new Envelope($m));
+
+        $result = $handler($this->makeMessageWithCampaign()->withInactiveCampaignSince(time() - 90 * 86400));
+
+        $this->assertTrue($result['paused']);
+    }
+
+    public function testInactiveCampaignMaxWaitIsConfigurable(): void
+    {
+        $this->campaignStatus = CampaignActivityChecker::INACTIVE;
+        $this->queueContext->setCurrentQueueName('wpp_unimax_lote');
+        $handler = $this->makeHandlerWithSettings(['inactive_campaign_max_days' => 1]);
+
+        $this->mockBus->expects($this->never())->method('dispatch');
+        $this->mockEntityManager->expects($this->once())
+            ->method('persist')
+            ->with($this->callback(fn (MessageLog $log) => str_contains((string) $log->getErrorMessage(), 'há mais de 1 dia —')));
+
+        $handler($this->makeMessageWithCampaign()->withInactiveCampaignSince(time() - 2 * 86400));
+    }
+
+    public function testInactiveCampaignOutsideRabbitMqCountsFromQueuedLog(): void
+    {
+        // Sem fila AMQP conhecida a mensagem volta pelo retry do Messenger, sem a marca de data:
+        // o prazo conta da criação do log 'queued'.
+        $this->campaignStatus = CampaignActivityChecker::INACTIVE;
+        $queuedLog = $this->makeExistingLog(MessageLog::STATUS_QUEUED, 'uuid-123', new \DateTime('-4 days'));
+        $this->mockMessageLogRepository->method('findByWamid')->with('uuid-123')->willReturn($queuedLog);
+
+        $this->mockApi->expects($this->never())->method('sendMessage');
+        $this->mockBus->expects($this->never())->method('dispatch');
+
+        $result = ($this->handler)($this->makeMessageWithCampaign()->withQueueLogId('uuid-123'));
+
+        $this->assertFalse($result['success']);
+        $this->assertStringContainsString('Campanha desativada há mais de 3 dias', (string) $result['error']);
+        $this->assertSame(MessageLog::STATUS_FAILED, $queuedLog->getStatus());
     }
 
     public function testInactiveCampaignWithoutKnownQueueFallsBackToMessengerRetry(): void
@@ -985,5 +1074,34 @@ class SendWhatsAppMessageHandlerTest extends TestCase
             ->willReturn(['success' => true, 'response' => [], 'error' => null, 'http_status' => 200, 'wamid' => 'wamid.x']);
 
         ($this->handler)($this->makeMessage());
+    }
+
+    /**
+     * @param array<string, mixed> $apiKeys
+     */
+    private function makeHandlerWithSettings(array $apiKeys): SendWhatsAppMessageHandler
+    {
+        $configuration = $this->createMock(\Mautic\PluginBundle\Entity\Integration::class);
+        $configuration->method('getApiKeys')->willReturn($apiKeys);
+        $integration = $this->createMock(\Mautic\IntegrationsBundle\Integration\Interfaces\IntegrationInterface::class);
+        $integration->method('getIntegrationConfiguration')->willReturn($configuration);
+        $helper = $this->createMock(IntegrationsHelper::class);
+        $helper->method('getIntegration')->willReturn($integration);
+
+        return new SendWhatsAppMessageHandler(
+            $this->mockApi,
+            $this->mockEntityManager,
+            $this->mockLogger,
+            $this->mockLeadModel,
+            $this->mockMessageLogRepository,
+            $this->mockRateLimiter,
+            $helper,
+            $this->mockContactCache,
+            $this->mockWhatsAppNumberRepository,
+            $this->mockLeadEventLogWriter,
+            $this->mockCampaignActivityChecker,
+            $this->queueContext,
+            $this->mockBus,
+        );
     }
 }

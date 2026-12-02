@@ -6,6 +6,7 @@ namespace MauticPlugin\DialogHSMBundle\Form\Type;
 
 use Mautic\CoreBundle\Form\Type\YesNoButtonGroupType;
 use Mautic\UserBundle\Form\Type\UserListType;
+use MauticPlugin\DialogHSMBundle\MessageHandler\SendWhatsAppMessageHandler;
 use MauticPlugin\DialogHSMBundle\Pacing\PacedSettings;
 use MauticPlugin\DialogHSMBundle\Service\Changelog;
 use MauticPlugin\DialogHSMBundle\Service\PartnerConfigProvider;
@@ -34,7 +35,7 @@ class ConfigAuthType extends AbstractType
         'connection'  => ['fields' => ['base_url', 'partner_id', 'partner_api_key'], 'wide' => ['base_url']],
         'queues'      => ['fields' => ['consumer_limit', 'batch_consumer_limit', 'bulk_rate_per_minute', 'batch_rate_per_minute'], 'wide' => []],
         'paced'       => ['fields' => ['paced_enabled', 'paced_rate_per_minute', 'business_hours_start', 'business_hours_end', 'business_hours_days'], 'wide' => ['business_hours_days']],
-        'protections' => ['fields' => ['preflight_mode', 'payment_pause_enabled', 'payment_pause_minutes'], 'wide' => ['preflight_mode']],
+        'protections' => ['fields' => ['preflight_mode', 'payment_pause_enabled', 'payment_pause_minutes', 'inactive_campaign_max_days'], 'wide' => ['preflight_mode']],
         'balance'     => ['fields' => ['balance_alert_threshold', 'balance_alert_send_email', 'balance_alert_recipients'], 'wide' => ['balance_alert_recipients']],
         'logs'        => ['fields' => ['log_max_records', 'log_max_days'], 'wide' => []],
     ];
@@ -342,6 +343,24 @@ class ConfigAuthType extends AbstractType
                 ],
                 'data' => (int) ($data['payment_pause_minutes'] ?? PartnerConfigProvider::PAYMENT_PAUSE_DEFAULT_MINUTES),
                 'help' => 'dialoghsm.config.payment_pause_minutes.help',
+            ]
+        );
+
+        $builder->add(
+            'inactive_campaign_max_days',
+            IntegerType::class,
+            [
+                'label'      => 'dialoghsm.config.inactive_campaign_max_days',
+                'label_attr' => ['class' => 'control-label'],
+                'required'   => false,
+                'attr'       => [
+                    'class'   => 'form-control',
+                    'min'     => 0,
+                    'max'     => 365,
+                    'tooltip' => 'dialoghsm.config.inactive_campaign_max_days.tooltip',
+                ],
+                'data' => (int) ($data['inactive_campaign_max_days'] ?? SendWhatsAppMessageHandler::DEFAULT_INACTIVE_CAMPAIGN_MAX_DAYS),
+                'help' => 'dialoghsm.config.inactive_campaign_max_days.help',
             ]
         );
 

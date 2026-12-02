@@ -41,6 +41,14 @@ class SendWhatsAppMessageHandler
      */
     private const INACTIVE_CAMPAIGN_RECHECK_MS = 300000;
 
+    /**
+     * Por quanto tempo a mensagem espera a campanha desativada voltar antes de ser descartada
+     * (config inactive_campaign_max_days; 0 = sem limite). Sem prazo, mensagem de campanha que
+     * ninguém reativa nem exclui — inclusive a que passou do publish_down — circula para sempre
+     * entre a fila e a fila de atraso, e uma reativação semanas depois dispara HSM vencido.
+     */
+    public const DEFAULT_INACTIVE_CAMPAIGN_MAX_DAYS = 3;
+
     public const PAYMENT_BLOCK_MESSAGE = 'Número bloqueado pela 360dialog por falta de pagamento — envio pausado';
 
     /**
@@ -53,6 +61,7 @@ class SendWhatsAppMessageHandler
 
     private int   $cachedMaxRecords = -1;
     private int   $cachedMaxDays    = -1;
+    private int   $cachedInactiveCampaignMaxDays = -1;
     private float $cacheExp         = 0.0;
 
     public function __construct(
@@ -139,21 +148,37 @@ class SendWhatsAppMessageHandler
         }
 
         // Campanha desativada (ou fora do período) com a mensagem já na fila: não envia e devolve
-        // a mensagem ao RabbitMQ, para sair quando a campanha for reativada. Só no consumo da
+        // a mensagem ao RabbitMQ, para sair quando a campanha for reativada — ou ser descartada
+        // depois de inactive_campaign_max_days sem reativação. Só no consumo da
         // fila (skipRetry=false) — o envio direto roda dentro do próprio trigger da campanha.
         if (!$skipRetry && null !== $message->campaignId) {
             $campaignStatus = $this->campaignActivityChecker->getStatus($message->campaignId);
 
-            if (CampaignActivityChecker::INACTIVE === $campaignStatus) {
-                $this->requeueForInactiveCampaign($message);
+            $discardReason = null;
 
-                return ['success' => false, 'paused' => true, 'response' => null, 'error' => null, 'http_status' => null, 'retryable' => false];
+            if (CampaignActivityChecker::INACTIVE === $campaignStatus) {
+                // A contagem começa na primeira vez que a mensagem encontra a campanha desativada
+                // e vai junto com ela nas voltas pela fila de atraso.
+                $since   = $message->inactiveCampaignSince ?? $this->inactiveCampaignFallbackSince($message) ?? time();
+                $maxDays = $this->getInactiveCampaignMaxDays();
+
+                if (0 === $maxDays || time() - $since < $maxDays * 86400) {
+                    $this->requeueForInactiveCampaign($message->withInactiveCampaignSince($since));
+
+                    return ['success' => false, 'paused' => true, 'response' => null, 'error' => null, 'http_status' => null, 'retryable' => false];
+                }
+
+                $discardReason = sprintf('Campanha desativada há mais de %d %s — envio descartado', $maxDays, 1 === $maxDays ? 'dia' : 'dias');
             }
 
             // Campanha removida nunca volta: devolver à fila deixaria a mensagem circulando
             // para sempre. Descarta e registra o motivo.
             if (CampaignActivityChecker::DELETED === $campaignStatus) {
-                $result = ['success' => false, 'response' => null, 'error' => 'Campanha removida', 'http_status' => null, 'wamid' => null, 'retryable' => false];
+                $discardReason = 'Campanha removida';
+            }
+
+            if (null !== $discardReason) {
+                $result = ['success' => false, 'response' => null, 'error' => $discardReason, 'http_status' => null, 'wamid' => null, 'retryable' => false];
 
                 try {
                     $this->logMessage($message->leadId, $message->templateName, $message->phone, $message->whatsAppNumberName, $result, $message->campaignId, $message->campaignEventId, $message->queueLogId, $skipHousekeeping);
@@ -284,6 +309,21 @@ class SendWhatsAppMessageHandler
         $this->updateContactFields($message->leadId, $result);
 
         return $result;
+    }
+
+    /**
+     * Fora do RabbitMQ (ex.: Redis) a mensagem volta pelo retry do Messenger, que reenvia a
+     * original — a marca inactiveCampaignSince não sobrevive. Nesse caso o prazo conta da
+     * criação do log 'queued', a única data que acompanha a mensagem.
+     */
+    private function inactiveCampaignFallbackSince(SendWhatsAppMessage $message): ?int
+    {
+        $queueName = $this->queueContext->getCurrentQueueName();
+        if ((null !== $queueName && '' !== $queueName) || null === $message->queueLogId) {
+            return null;
+        }
+
+        return $this->findQueueLog($message->queueLogId)?->getDateSent()?->getTimestamp();
     }
 
     private function requeueForInactiveCampaign(SendWhatsAppMessage $message): void
@@ -456,6 +496,13 @@ class SendWhatsAppMessageHandler
         return $this->cachedMaxDays;
     }
 
+    public function getInactiveCampaignMaxDays(): int
+    {
+        $this->refreshSettingsCache();
+
+        return $this->cachedInactiveCampaignMaxDays;
+    }
+
     private function refreshSettingsCache(): void
     {
         $now = microtime(true);
@@ -468,9 +515,11 @@ class SendWhatsAppMessageHandler
             $apiKeys                = $integration->getIntegrationConfiguration()->getApiKeys() ?? [];
             $this->cachedMaxRecords = max(0, (int) ($apiKeys['log_max_records'] ?? self::DEFAULT_MAX_RECORDS));
             $this->cachedMaxDays    = max(0, (int) ($apiKeys['log_max_days']    ?? self::DEFAULT_MAX_DAYS));
+            $this->cachedInactiveCampaignMaxDays = max(0, (int) ($apiKeys['inactive_campaign_max_days'] ?? self::DEFAULT_INACTIVE_CAMPAIGN_MAX_DAYS));
         } catch (\Throwable) {
             $this->cachedMaxRecords = self::DEFAULT_MAX_RECORDS;
             $this->cachedMaxDays    = self::DEFAULT_MAX_DAYS;
+            $this->cachedInactiveCampaignMaxDays = self::DEFAULT_INACTIVE_CAMPAIGN_MAX_DAYS;
         }
 
         $this->cacheExp = $now + self::CACHE_TTL_SECONDS;

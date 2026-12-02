@@ -27,6 +27,7 @@ class SendWhatsAppMessage
         public readonly ?string $queueLogId = null,
         public readonly bool $isBatch = false,
         public readonly bool $legacy = true,
+        public readonly ?int $inactiveCampaignSince = null,
     ) {
     }
 
@@ -53,6 +54,7 @@ class SendWhatsAppMessage
         // Mensagem serializada antes desta propriedade existir veio do comportamento anterior:
         // continua sem pré-validação e sem pausa até sair da fila.
         $this->legacy             = $data['legacy']             ?? true;
+        $this->inactiveCampaignSince = $data['inactiveCampaignSince'] ?? null;
     }
 
     /**
@@ -73,6 +75,7 @@ class SendWhatsAppMessage
             queueLogId:         $queueLogId,
             isBatch:            $this->isBatch,
             legacy:             $this->legacy,
+            inactiveCampaignSince: $this->inactiveCampaignSince,
         );
     }
 
@@ -94,6 +97,30 @@ class SendWhatsAppMessage
             queueLogId:         $this->queueLogId,
             isBatch:            $isBatch,
             legacy:             $this->legacy,
+            inactiveCampaignSince: $this->inactiveCampaignSince,
+        );
+    }
+
+    /**
+     * Retorna uma cópia do DTO marcando desde quando (timestamp Unix) a mensagem espera a
+     * campanha ser reativada. Atravessa as voltas pela fila de atraso do RabbitMQ.
+     */
+    public function withInactiveCampaignSince(int $since): self
+    {
+        return new self(
+            leadId:             $this->leadId,
+            phone:              $this->phone,
+            apiKey:             $this->apiKey,
+            baseUrl:            $this->baseUrl,
+            payloadData:        $this->payloadData,
+            templateName:       $this->templateName,
+            whatsAppNumberName: $this->whatsAppNumberName,
+            campaignId:         $this->campaignId,
+            campaignEventId:    $this->campaignEventId,
+            queueLogId:         $this->queueLogId,
+            isBatch:            $this->isBatch,
+            legacy:             $this->legacy,
+            inactiveCampaignSince: $since,
         );
     }
 }
