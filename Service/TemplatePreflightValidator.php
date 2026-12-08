@@ -17,6 +17,8 @@ use MauticPlugin\DialogHSMBundle\DTO\TemplateLookup;
  *   #131008 parâmetro obrigatório ausente ou vazio depois de resolver os tokens
  *   #132012 formato do parâmetro diferente do template (tipo de mídia do header)
  *   #100    quebra de linha, tab ou mais de 4 espaços seguidos num parâmetro de texto
+ *   #131053 mídia do header que a Meta não consegue baixar ou anexar (MediaUrlChecker): acima
+ *           do limite de tamanho, tipo errado, página no lugar do arquivo, 401/403/404/410
  *
  * Normalização de espaços (decisão): \n, \t e sequências de espaços viram um espaço só, e as
  * pontas são aparadas. O texto continua dizendo a mesma coisa — "Olá\nMaria" vira "Olá Maria"
@@ -50,6 +52,7 @@ class TemplatePreflightValidator
     public function __construct(
         private TemplateCategoryResolver $resolver,
         private PartnerConfigProvider $configProvider,
+        private ?MediaUrlChecker $mediaChecker = null,
     ) {
     }
 
@@ -77,7 +80,7 @@ class TemplatePreflightValidator
         $template   = $this->normalizeTextParameters($template);
         $components = is_array($template['components'] ?? null) ? $template['components'] : [];
 
-        $reason = $this->checkEmptyTextParameters($components, $hints);
+        $reason = $this->checkEmptyTextParameters($components, $hints) ?? $this->checkMedia($components);
         if (null !== $reason) {
             return PreflightResult::invalid($reason, $template);
         }
@@ -195,6 +198,63 @@ class TemplatePreflightValidator
         }
 
         return null;
+    }
+
+    /**
+     * Mídia do header da mensagem e dos cards do carrossel. Não depende da definição do template:
+     * roda mesmo quando a lista de templates não está disponível.
+     *
+     * @param array<int, mixed> $components
+     */
+    private function checkMedia(array $components): ?string
+    {
+        if (null === $this->mediaChecker) {
+            return null;
+        }
+
+        foreach ($components as $component) {
+            if (!is_array($component)) {
+                continue;
+            }
+
+            $type = strtolower((string) ($component['type'] ?? ''));
+
+            if ('header' === $type) {
+                $reason = $this->checkHeaderMedia($component);
+                if (null !== $reason) {
+                    return $reason;
+                }
+            }
+
+            if ('carousel' !== $type) {
+                continue;
+            }
+
+            foreach (is_array($component['cards'] ?? null) ? array_values($component['cards']) : [] as $position => $card) {
+                foreach (is_array($card['components'] ?? null) ? $card['components'] : [] as $cardComponent) {
+                    if (is_array($cardComponent) && 'header' === strtolower((string) ($cardComponent['type'] ?? ''))) {
+                        $reason = $this->checkHeaderMedia($cardComponent);
+                        if (null !== $reason) {
+                            return sprintf('card %d: %s', $position, $reason);
+                        }
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param array<string, mixed> $component
+     */
+    private function checkHeaderMedia(array $component): ?string
+    {
+        $parameter = $this->parameters($component)[0] ?? null;
+        $mediaType = is_array($parameter) ? (string) ($parameter['type'] ?? '') : '';
+        $link      = is_array($parameter[$mediaType] ?? null) ? (string) ($parameter[$mediaType]['link'] ?? '') : '';
+
+        return '' === $link ? null : $this->mediaChecker?->check($mediaType, $link);
     }
 
     /**

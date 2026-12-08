@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use GuzzleHttp\Client;
 use GuzzleHttp\Psr7\Response;
+use MauticPlugin\DialogHSMBundle\Service\MediaUrlChecker;
 use MauticPlugin\DialogHSMBundle\Service\PartnerConfigProvider;
 use MauticPlugin\DialogHSMBundle\Service\TemplateCategoryResolver;
 use MauticPlugin\DialogHSMBundle\Service\TemplatePreflightValidator;
@@ -401,5 +402,77 @@ class TemplatePreflightValidatorTest extends TestCase
         }
 
         $this->assertSame(1, $this->requests, 'Com o cache recente, a reprovação não pode gerar chamadas à 360dialog.');
+    }
+
+    // ── #131053 mídia do header ──────────────────────────────────────────────
+
+    /**
+     * @param array<string, string>                 $reasons link → motivo devolvido pelo MediaUrlChecker
+     * @param list<array{0: string, 1: string}>|null $calls   recebe as chamadas ao checker (tipo, link)
+     */
+    private function useMediaChecker(array $reasons, ?array &$calls): TemplatePreflightValidator
+    {
+        $calls   = [];
+        $checker = $this->createMock(MediaUrlChecker::class);
+        $checker->method('check')->willReturnCallback(function (string $type, string $link) use ($reasons, &$calls): ?string {
+            $calls[] = [$type, $link];
+
+            return $reasons[$link] ?? null;
+        });
+
+        $config = $this->createMock(PartnerConfigProvider::class);
+        $config->method('getPreflightMode')->willReturn(PartnerConfigProvider::PREFLIGHT_ENFORCE);
+
+        return new TemplatePreflightValidator(
+            new TemplateCategoryResolver($this->client, new ArrayAdapter(), new NullLogger(), fn (): int => $this->now),
+            $config,
+            $checker
+        );
+    }
+
+    public function testOversizedHeaderMediaIsRejected(): void
+    {
+        $validator = $this->useMediaChecker(['https://cdn.example.com/grande.png' => 'o arquivo de imagem do header tem 5,14 MB; o limite do WhatsApp para imagem é 5 MB'], $calls);
+        $this->givenTemplates([self::tpl('t', [['type' => 'HEADER', 'format' => 'IMAGE'], ['type' => 'BODY', 'text' => 'oi']])]);
+
+        $result = $validator->validate('KEY', self::URL, self::send('t', [self::header('image', 'https://cdn.example.com/grande.png')]));
+
+        $this->assertFalse($result->valid);
+        $this->assertSame('o arquivo de imagem do header tem 5,14 MB; o limite do WhatsApp para imagem é 5 MB', $result->reason);
+        $this->assertSame([['image', 'https://cdn.example.com/grande.png']], $calls);
+    }
+
+    public function testHeaderMediaIsCheckedEvenWithoutTemplateList(): void
+    {
+        $validator = $this->useMediaChecker(['https://cdn.example.com/a.pdf' => 'a URL do arquivo de documento do header responde HTTP 404 (https://cdn.example.com/a.pdf)'], $calls);
+
+        $result = $validator->validate('KEY', self::URL, self::send('t', [self::header('document', 'https://cdn.example.com/a.pdf')]));
+
+        $this->assertFalse($result->valid);
+        $this->assertStringContainsString('HTTP 404', (string) $result->reason);
+    }
+
+    public function testCarouselCardMediaIsCheckedAndNamesTheCard(): void
+    {
+        $validator = $this->useMediaChecker(['https://x.com/1.png' => 'o arquivo de imagem do header é image/webp; o WhatsApp aceita image/jpeg, image/jpg, image/png'], $calls);
+        $this->givenTemplates([self::carouselTemplate(3)]);
+
+        $result = $validator->validate('KEY', self::URL, self::send('carrossel', [self::body('Ana'), self::carouselComponent(3)]));
+
+        $this->assertFalse($result->valid);
+        $this->assertStringStartsWith('card 1: o arquivo de imagem do header é image/webp', (string) $result->reason);
+        $this->assertSame([['image', 'https://x.com/0.png'], ['image', 'https://x.com/1.png']], $calls);
+    }
+
+    public function testTextHeaderIsNotSentToTheMediaChecker(): void
+    {
+        $validator = $this->useMediaChecker([], $calls);
+
+        $validator->validate('KEY', self::URL, self::send('t', [
+            ['type' => 'header', 'parameters' => [['type' => 'text', 'text' => 'Olá']]],
+            self::body('Maria'),
+        ]));
+
+        $this->assertSame([], $calls);
     }
 }

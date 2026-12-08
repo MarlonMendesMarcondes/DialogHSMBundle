@@ -2,6 +2,9 @@
 
 Um bloco por dia, do mais novo para o mais antigo. Formato fixo: `## AAAA-MM-DD` e uma linha `- ` por mudança (a aba Atualizações da configuração do plugin lê este arquivo).
 
+## 2026-12-08
+- Pré-validação confere a mídia do header antes do envio: barra arquivo acima do limite do WhatsApp (imagem 5 MB, vídeo 16 MB, PDF 100 MB), link que responde 404/403, página no lugar do arquivo e tipo não aceito, que antes falhavam depois com "Media upload error"
+
 ## 2026-12-02
 - Mensagens de campanha desativada param de circular na fila depois de 3 dias sem reativação: o envio é descartado e o log fica como falha (prazo em Proteções de envio; 0 = esperar sempre)
 
