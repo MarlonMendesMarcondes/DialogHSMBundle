@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use GuzzleHttp\Client;
 use GuzzleHttp\Psr7\Response;
+use MauticPlugin\DialogHSMBundle\Service\HeaderImageCompressor;
 use MauticPlugin\DialogHSMBundle\Service\MediaUrlChecker;
 use MauticPlugin\DialogHSMBundle\Service\PartnerConfigProvider;
 use MauticPlugin\DialogHSMBundle\Service\TemplateCategoryResolver;
@@ -409,8 +410,9 @@ class TemplatePreflightValidatorTest extends TestCase
     /**
      * @param array<string, string>                 $reasons link → motivo devolvido pelo MediaUrlChecker
      * @param list<array{0: string, 1: string}>|null $calls   recebe as chamadas ao checker (tipo, link)
+     * @param list<string>                           $oversized links reprovados só pelo tamanho
      */
-    private function useMediaChecker(array $reasons, ?array &$calls): TemplatePreflightValidator
+    private function useMediaChecker(array $reasons, ?array &$calls, ?HeaderImageCompressor $compressor = null, array $oversized = []): TemplatePreflightValidator
     {
         $calls   = [];
         $checker = $this->createMock(MediaUrlChecker::class);
@@ -419,6 +421,7 @@ class TemplatePreflightValidatorTest extends TestCase
 
             return $reasons[$link] ?? null;
         });
+        $checker->method('isOversizedImage')->willReturnCallback(static fn (string $link): bool => in_array($link, $oversized, true));
 
         $config = $this->createMock(PartnerConfigProvider::class);
         $config->method('getPreflightMode')->willReturn(PartnerConfigProvider::PREFLIGHT_ENFORCE);
@@ -426,7 +429,8 @@ class TemplatePreflightValidatorTest extends TestCase
         return new TemplatePreflightValidator(
             new TemplateCategoryResolver($this->client, new ArrayAdapter(), new NullLogger(), fn (): int => $this->now),
             $config,
-            $checker
+            $checker,
+            $compressor
         );
     }
 
@@ -474,5 +478,65 @@ class TemplatePreflightValidatorTest extends TestCase
         ]));
 
         $this->assertSame([], $calls);
+    }
+
+    // ── imagem acima do limite → cópia reduzida ──────────────────────────────
+
+    private const BIG = 'https://cdn.example.com/grande.png';
+    private const COPY = 'https://mkt.example.com/media/images/dialoghsm/abc.png';
+    private const BIG_REASON = 'o arquivo de imagem do header tem 5,14 MB; o limite do WhatsApp para imagem é 5 MB';
+
+    public function testOversizedImageIsReplacedByTheReducedCopy(): void
+    {
+        $compressor = $this->createMock(HeaderImageCompressor::class);
+        $compressor->expects($this->once())->method('compress')->with(self::BIG)->willReturn(self::COPY);
+
+        $validator = $this->useMediaChecker([self::BIG => self::BIG_REASON], $calls, $compressor, [self::BIG]);
+        $this->givenTemplates([self::tpl('t', [['type' => 'HEADER', 'format' => 'IMAGE'], ['type' => 'BODY', 'text' => 'oi {{1}}']])]);
+
+        $result = $validator->validate('KEY', self::URL, self::send('t', [self::header('image', self::BIG), self::body('Ana')]));
+
+        $this->assertTrue($result->valid, (string) $result->reason);
+        $this->assertSame([self::BIG => self::COPY], $result->replacedMedia);
+        $this->assertSame(self::COPY, $result->template['components'][0]['parameters'][0]['image']['link']);
+    }
+
+    public function testOversizedImageThatCannotBeCompressedIsStillRejected(): void
+    {
+        $compressor = $this->createMock(HeaderImageCompressor::class);
+        $compressor->method('compress')->willReturn(null);
+
+        $validator = $this->useMediaChecker([self::BIG => self::BIG_REASON], $calls, $compressor, [self::BIG]);
+
+        $result = $validator->validate('KEY', self::URL, self::send('t', [self::header('image', self::BIG)]));
+
+        $this->assertFalse($result->valid);
+        $this->assertSame(self::BIG_REASON, $result->reason);
+        $this->assertSame([], $result->replacedMedia);
+    }
+
+    public function testOtherMediaProblemsAreNotSentToTheCompressor(): void
+    {
+        $compressor = $this->createMock(HeaderImageCompressor::class);
+        $compressor->expects($this->never())->method('compress');
+
+        $validator = $this->useMediaChecker([self::BIG => 'a URL do arquivo de imagem do header responde HTTP 404 ('.self::BIG.')'], $calls, $compressor);
+
+        $this->assertFalse($validator->validate('KEY', self::URL, self::send('t', [self::header('image', self::BIG)]))->valid);
+    }
+
+    public function testCarouselCardImageIsReplacedToo(): void
+    {
+        $compressor = $this->createMock(HeaderImageCompressor::class);
+        $compressor->method('compress')->willReturn(self::COPY);
+
+        $validator = $this->useMediaChecker(['https://x.com/2.png' => self::BIG_REASON], $calls, $compressor, ['https://x.com/2.png']);
+        $this->givenTemplates([self::carouselTemplate(3)]);
+
+        $result = $validator->validate('KEY', self::URL, self::send('carrossel', [self::body('Ana'), self::carouselComponent(3)]));
+
+        $this->assertTrue($result->valid, (string) $result->reason);
+        $this->assertSame(self::COPY, $result->template['components'][1]['cards'][2]['components'][0]['parameters'][0]['image']['link']);
+        $this->assertSame('https://x.com/0.png', $result->template['components'][1]['cards'][0]['components'][0]['parameters'][0]['image']['link']);
     }
 }

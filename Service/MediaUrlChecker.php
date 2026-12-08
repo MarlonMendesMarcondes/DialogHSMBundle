@@ -69,7 +69,10 @@ class MediaUrlChecker
     /** @var callable(): int */
     private $clock;
 
-    /** @var array<string, array{reason: string|null, expiresAt: int}> */
+    // Download da imagem para compressão (HeaderImageCompressor): arquivo inteiro, não 1 byte.
+    private const DOWNLOAD_TIMEOUT_SECONDS = 30;
+
+    /** @var array<string, array{reason: string|null, oversized: bool, expiresAt: int}> */
     private array $cache = [];
 
     /**
@@ -104,7 +107,7 @@ class MediaUrlChecker
             return $this->cache[$key]['reason'];
         }
 
-        [$reason, $known] = $this->probe($type, $url);
+        [$reason, $known, $oversized] = $this->probe($type, $url);
 
         if (count($this->cache) >= self::CACHE_MAX_ENTRIES) {
             $this->cache = array_slice($this->cache, (int) (self::CACHE_MAX_ENTRIES / 2), null, true);
@@ -113,6 +116,7 @@ class MediaUrlChecker
         unset($this->cache[$key]);
         $this->cache[$key] = [
             'reason'    => $reason,
+            'oversized' => $oversized,
             'expiresAt' => $now + ($known ? self::RESULT_CACHE_SECONDS : self::UNKNOWN_CACHE_SECONDS),
         ];
 
@@ -120,7 +124,53 @@ class MediaUrlChecker
     }
 
     /**
-     * @return array{0: string|null, 1: bool} [motivo, a resposta foi conclusiva]
+     * A imagem foi reprovada só por passar do limite de tamanho (tipo aceito, link respondendo):
+     * o único caso que a compressão resolve.
+     */
+    public function isOversizedImage(string $url): bool
+    {
+        $this->check('image', $url);
+
+        return $this->cache["image\n".$url]['oversized'] ?? false;
+    }
+
+    /**
+     * Baixa o arquivo inteiro, com as mesmas proteções de SSRF da consulta.
+     *
+     * @return string|null conteúdo; null se não der para baixar ou se passar de $maxBytes
+     */
+    public function download(string $url, int $maxBytes): ?string
+    {
+        try {
+            $response = $this->fetch($url, 'GET', false);
+        } catch (\Throwable $e) {
+            $this->logger->info('DialogHSM: falha ao baixar a imagem do header', ['url' => $url, 'error' => $e->getMessage()]);
+
+            return null;
+        }
+
+        if (null === $response || 200 !== $response->getStatusCode()) {
+            return null;
+        }
+
+        $body    = $response->getBody();
+        $content = '';
+
+        while (!$body->eof()) {
+            $content .= $body->read(1_048_576);
+
+            if (strlen($content) > $maxBytes) {
+                $body->close();
+
+                return null;
+            }
+        }
+
+        return $content;
+    }
+
+    /**
+     * @return array{0: string|null, 1: bool, 2: bool} [motivo, a resposta foi conclusiva, reprovada só pelo tamanho]
      */
     private function probe(string $type, string $url): array
     {
@@ -137,32 +187,41 @@ class MediaUrlChecker
                 'error' => $e->getMessage(),
             ]);
 
-            return [null, false];
+            return [null, false, false];
         }
 
         if (null === $response) {
-            return [null, false];
+            return [null, false, false];
         }
 
         $status = $response->getStatusCode();
 
         if (in_array($status, self::DEFINITIVE_STATUSES, true)) {
-            return [sprintf('a URL do arquivo de %s do header responde HTTP %d (%s)', $this->label($type), $status, $url), true];
+            return [sprintf('a URL do arquivo de %s do header responde HTTP %d (%s)', $this->label($type), $status, $url), true, false];
         }
 
         if ($status < 200 || $status >= 300) {
-            return [null, false];
+            return [null, false, false];
         }
 
-        return [$this->checkContentType($type, $response, $url) ?? $this->checkSize($type, $response), true];
+        $reason = $this->checkContentType($type, $response, $url);
+        if (null !== $reason) {
+            return [$reason, true, false];
+        }
+
+        $reason = $this->checkSize($type, $response);
+
+        return [$reason, true, null !== $reason];
     }
 
     /**
      * Segue até MAX_REDIRECTS redirecionamentos, validando cada destino contra SSRF.
      *
+     * @param bool $firstByteOnly GET de 1 byte (Range) em vez do arquivo inteiro
+     *
      * @return ResponseInterface|null null = endereço não consultável (privado, sem DNS, redirecionamento demais)
      */
-    private function fetch(string $url, string $method): ?ResponseInterface
+    private function fetch(string $url, string $method, bool $firstByteOnly = true): ?ResponseInterface
     {
         for ($hop = 0; $hop <= self::MAX_REDIRECTS; ++$hop) {
             $target = $this->resolvePublic($url);
@@ -179,9 +238,14 @@ class MediaUrlChecker
             ];
 
             if ('GET' === $method) {
-                // stream: o corpo não é lido; com Range o servidor manda só 1 byte.
-                $options['headers'] = ['Range' => 'bytes=0-0'];
-                $options['stream']  = true;
+                // stream: o corpo só é lido por quem pede; com Range o servidor manda só 1 byte.
+                $options['stream'] = true;
+
+                if ($firstByteOnly) {
+                    $options['headers'] = ['Range' => 'bytes=0-0'];
+                } else {
+                    $options['timeout'] = self::DOWNLOAD_TIMEOUT_SECONDS;
+                }
             }
 
             $response = $this->httpClient->request($method, $url, $options);

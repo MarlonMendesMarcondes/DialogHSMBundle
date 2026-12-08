@@ -109,6 +109,25 @@ class DialogHsmApiPreflightTest extends TestCase
         $this->assertSame("Direito\nNoturno", $this->posted[0]['template']['components'][0]['parameters'][1]['text']);
     }
 
+    /**
+     * A cópia reduzida da imagem é correção, não reprovação: no modo log o payload original
+     * segue, mas com o link da cópia.
+     */
+    public function testLogModeAppliesTheReducedImageCopy(): void
+    {
+        $big  = 'https://cdn.example.com/grande.png';
+        $copy = 'https://mkt.example.com/media/images/dialoghsm/abc.png';
+
+        $this->validator->method('getMode')->willReturn(PartnerConfigProvider::PREFLIGHT_LOG);
+        $this->validator->method('validate')->willReturn(PreflightResult::invalid('motivo', [], [$big => $copy]));
+
+        $result = $this->api->sendMessage('KEY', self::URL, '+5511999990000', ['url_arquivo' => $big] + self::payloadData());
+
+        $this->assertTrue($result['success']);
+        $this->assertSame($copy, $this->posted[0]['template']['components'][0]['parameters'][0]['image']['link']);
+        $this->assertSame("Direito\nNoturno", $this->posted[0]['template']['components'][1]['parameters'][1]['text'], 'O resto do payload segue o original.');
+    }
+
     public function testOffModeDoesNotValidate(): void
     {
         $this->validator->method('getMode')->willReturn(PartnerConfigProvider::PREFLIGHT_OFF);

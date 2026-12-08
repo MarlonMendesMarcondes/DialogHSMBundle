@@ -196,6 +196,11 @@ class DialogHSMApi
         }
 
         if (PartnerConfigProvider::PREFLIGHT_ENFORCE !== $mode) {
+            // A cópia reduzida da imagem é correção, não reprovação: vale também no modo log.
+            if ([] !== $check->replacedMedia) {
+                $payload['template'] = TemplatePreflightValidator::replaceMediaLinks($payload['template'], $check->replacedMedia);
+            }
+
             if (!$check->valid) {
                 $this->logger->warning('DialogHSM: pré-validação (modo log) reprovaria o envio — enviado mesmo assim', [
                     'template' => $payload['template']['name'] ?? '',

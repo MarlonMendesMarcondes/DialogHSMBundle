@@ -267,4 +267,47 @@ class MediaUrlCheckerTest extends TestCase
         $this->assertNull($this->checker->check('text', self::URL));
         $this->assertSame([], $this->calls);
     }
+
+    public function testOnlyASizeRejectionCountsAsOversizedImage(): void
+    {
+        $this->responses = [
+            new Response(200, ['Content-Type' => 'image/png', 'Content-Length' => '5394450']),
+            new Response(200, ['Content-Type' => 'image/webp', 'Content-Length' => '9000000']),
+            new Response(404),
+            new Response(404),
+        ];
+
+        $this->assertTrue($this->checker->isOversizedImage(self::URL));
+        $this->assertFalse($this->checker->isOversizedImage('https://midia.exemplo.com.br/b.webp'));
+        $this->assertFalse($this->checker->isOversizedImage('https://midia.exemplo.com.br/sumiu.png'));
+        $this->assertCount(4, $this->calls, 'isOversizedImage usa o resultado em cache da checagem.');
+        $this->assertTrue($this->checker->isOversizedImage(self::URL));
+        $this->assertCount(4, $this->calls);
+    }
+
+    public function testDownloadReadsTheWholeFileWithoutRange(): void
+    {
+        $this->responses = [new Response(200, ['Content-Type' => 'image/png'], 'conteudo-da-imagem')];
+
+        $this->assertSame('conteudo-da-imagem', $this->checker->download(self::URL, 1000));
+        $this->assertSame('GET', $this->calls[0]['method']);
+        $this->assertArrayNotHasKey('headers', $this->calls[0]['options']);
+        $this->assertSame(30, $this->calls[0]['options']['timeout']);
+    }
+
+    public function testDownloadAboveTheLimitIsAbandoned(): void
+    {
+        $this->responses = [new Response(200, [], str_repeat('x', 2000))];
+
+        $this->assertNull($this->checker->download(self::URL, 1000));
+    }
+
+    public function testDownloadOfPrivateAddressOrErrorReturnsNull(): void
+    {
+        $this->responses = [new Response(404)];
+
+        $this->assertNull($this->checker->download('https://10.0.0.1/a.png', 1000));
+        $this->assertNull($this->checker->download(self::URL, 1000));
+        $this->assertCount(1, $this->calls);
+    }
 }

@@ -18,7 +18,8 @@ use MauticPlugin\DialogHSMBundle\DTO\TemplateLookup;
  *   #132012 formato do parâmetro diferente do template (tipo de mídia do header)
  *   #100    quebra de linha, tab ou mais de 4 espaços seguidos num parâmetro de texto
  *   #131053 mídia do header que a Meta não consegue baixar ou anexar (MediaUrlChecker): acima
- *           do limite de tamanho, tipo errado, página no lugar do arquivo, 401/403/404/410
+ *           do limite de tamanho, tipo errado, página no lugar do arquivo, 401/403/404/410.
+ *           Imagem só acima do limite não reprova: vai uma cópia reduzida (HeaderImageCompressor)
  *
  * Normalização de espaços (decisão): \n, \t e sequências de espaços viram um espaço só, e as
  * pontas são aparadas. O texto continua dizendo a mesma coisa — "Olá\nMaria" vira "Olá Maria"
@@ -53,6 +54,7 @@ class TemplatePreflightValidator
         private TemplateCategoryResolver $resolver,
         private PartnerConfigProvider $configProvider,
         private ?MediaUrlChecker $mediaChecker = null,
+        private ?HeaderImageCompressor $imageCompressor = null,
     ) {
     }
 
@@ -80,9 +82,15 @@ class TemplatePreflightValidator
         $template   = $this->normalizeTextParameters($template);
         $components = is_array($template['components'] ?? null) ? $template['components'] : [];
 
-        $reason = $this->checkEmptyTextParameters($components, $hints) ?? $this->checkMedia($components);
+        $replaced = [];
+        $reason   = $this->checkEmptyTextParameters($components, $hints) ?? $this->checkMedia($components, $replaced);
+
+        if ([] !== $replaced) {
+            $template = self::replaceMediaLinks($template, $replaced);
+        }
+
         if (null !== $reason) {
-            return PreflightResult::invalid($reason, $template);
+            return PreflightResult::invalid($reason, $template, $replaced);
         }
 
         $name     = (string) ($template['name'] ?? '');
@@ -90,7 +98,7 @@ class TemplatePreflightValidator
 
         $lookup = $this->resolver->findTemplate($apiKey, $baseUrl, $name, $language);
         if (null === $lookup) {
-            return PreflightResult::valid($template);
+            return PreflightResult::valid($template, $replaced);
         }
 
         $reason = $this->checkAgainstDefinition($lookup, $name, $language, $components, $hints);
@@ -101,7 +109,7 @@ class TemplatePreflightValidator
             $fresh = $this->resolver->findTemplate($apiKey, $baseUrl, $name, $language, refresh: true);
 
             if (null === $fresh) {
-                return PreflightResult::valid($template);
+                return PreflightResult::valid($template, $replaced);
             }
 
             if ($fresh->fetchedAt !== $lookup->fetchedAt) {
@@ -110,8 +118,54 @@ class TemplatePreflightValidator
         }
 
         return null === $reason
-            ? PreflightResult::valid($template)
-            : PreflightResult::invalid($reason, $template);
+            ? PreflightResult::valid($template, $replaced)
+            : PreflightResult::invalid($reason, $template, $replaced);
+    }
+
+    /**
+     * Troca o link das mídias de header (mensagem e cards do carrossel) pelo do mapa.
+     *
+     * @param array<string, mixed>  $template
+     * @param array<string, string> $map      link original → link novo
+     *
+     * @return array<string, mixed>
+     */
+    public static function replaceMediaLinks(array $template, array $map): array
+    {
+        $swap = static function (array $component) use ($map): array {
+            if ('header' !== strtolower((string) ($component['type'] ?? '')) || !is_array($component['parameters'] ?? null)) {
+                return $component;
+            }
+
+            foreach ($component['parameters'] as $p => $parameter) {
+                $type = is_array($parameter) ? (string) ($parameter['type'] ?? '') : '';
+                $link = is_array($parameter[$type] ?? null) ? ($parameter[$type]['link'] ?? null) : null;
+
+                if (is_string($link) && isset($map[$link])) {
+                    $component['parameters'][$p][$type]['link'] = $map[$link];
+                }
+            }
+
+            return $component;
+        };
+
+        foreach (is_array($template['components'] ?? null) ? $template['components'] : [] as $i => $component) {
+            if (!is_array($component)) {
+                continue;
+            }
+
+            $template['components'][$i] = $swap($component);
+
+            foreach (is_array($component['cards'] ?? null) ? $component['cards'] : [] as $c => $card) {
+                foreach (is_array($card['components'] ?? null) ? $card['components'] : [] as $k => $cardComponent) {
+                    if (is_array($cardComponent)) {
+                        $template['components'][$i]['cards'][$c]['components'][$k] = $swap($cardComponent);
+                    }
+                }
+            }
+        }
+
+        return $template;
     }
 
     /**
@@ -204,9 +258,10 @@ class TemplatePreflightValidator
      * Mídia do header da mensagem e dos cards do carrossel. Não depende da definição do template:
      * roda mesmo quando a lista de templates não está disponível.
      *
-     * @param array<int, mixed> $components
+     * @param array<int, mixed>     $components
+     * @param array<string, string> $replaced   recebe as imagens trocadas por cópia reduzida
      */
-    private function checkMedia(array $components): ?string
+    private function checkMedia(array $components, array &$replaced): ?string
     {
         if (null === $this->mediaChecker) {
             return null;
@@ -220,7 +275,7 @@ class TemplatePreflightValidator
             $type = strtolower((string) ($component['type'] ?? ''));
 
             if ('header' === $type) {
-                $reason = $this->checkHeaderMedia($component);
+                $reason = $this->checkHeaderMedia($component, $replaced);
                 if (null !== $reason) {
                     return $reason;
                 }
@@ -233,7 +288,7 @@ class TemplatePreflightValidator
             foreach (is_array($component['cards'] ?? null) ? array_values($component['cards']) : [] as $position => $card) {
                 foreach (is_array($card['components'] ?? null) ? $card['components'] : [] as $cardComponent) {
                     if (is_array($cardComponent) && 'header' === strtolower((string) ($cardComponent['type'] ?? ''))) {
-                        $reason = $this->checkHeaderMedia($cardComponent);
+                        $reason = $this->checkHeaderMedia($cardComponent, $replaced);
                         if (null !== $reason) {
                             return sprintf('card %d: %s', $position, $reason);
                         }
@@ -246,15 +301,33 @@ class TemplatePreflightValidator
     }
 
     /**
-     * @param array<string, mixed> $component
+     * @param array<string, mixed>  $component
+     * @param array<string, string> $replaced
      */
-    private function checkHeaderMedia(array $component): ?string
+    private function checkHeaderMedia(array $component, array &$replaced): ?string
     {
         $parameter = $this->parameters($component)[0] ?? null;
         $mediaType = is_array($parameter) ? (string) ($parameter['type'] ?? '') : '';
         $link      = is_array($parameter[$mediaType] ?? null) ? (string) ($parameter[$mediaType]['link'] ?? '') : '';
 
-        return '' === $link ? null : $this->mediaChecker?->check($mediaType, $link);
+        if ('' === $link || null === $this->mediaChecker) {
+            return null;
+        }
+
+        $reason = $this->mediaChecker->check($mediaType, $link);
+
+        // Imagem reprovada só pelo tamanho: segue com a cópia reduzida, se der para gerar.
+        if (null !== $reason && 'image' === $mediaType && null !== $this->imageCompressor && $this->mediaChecker->isOversizedImage($link)) {
+            $copy = $this->imageCompressor->compress($link);
+
+            if (null !== $copy) {
+                $replaced[$link] = $copy;
+
+                return null;
+            }
+        }
+
+        return $reason;
     }
 
     /**
