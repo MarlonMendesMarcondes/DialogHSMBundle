@@ -32,6 +32,6 @@ class MessengerFailedEventSubscriberTest extends DatabaseTestCase
 
         $rows = $this->connection->fetchAllAssociative('SELECT id, status FROM dialog_hsm_message_log WHERE lead_id = ? ORDER BY id', [$leadId]);
 
-        $this->assertSame([['id' => $queuedId, 'status' => 'dlq']], array_map(static fn ($r) => ['id' => (int) $r['id'], 'status' => $r['status']], $rows));
+        $this->assertSame([['id' => $queuedId, 'status' => 'failed']], array_map(static fn ($r) => ['id' => (int) $r['id'], 'status' => $r['status']], $rows));
     }
 }

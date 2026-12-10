@@ -135,12 +135,12 @@ class MessengerFailedEventSubscriberTest extends TestCase
         $this->assertSame('+5511999999999', $persisted->getPhoneNumber());
         $this->assertSame('promo_hsm', $persisted->getTemplateName());
         $this->assertSame('Vendas', $persisted->getSenderName());
-        $this->assertSame(MessageLog::STATUS_DLQ, $persisted->getStatus());
+        $this->assertSame(MessageLog::STATUS_FAILED, $persisted->getStatus());
         $this->assertStringContainsString('Connection refused', $persisted->getErrorMessage());
         $this->assertNotNull($persisted->getDateSent());
     }
 
-    public function testDlqLogStatusIsDlqConstant(): void
+    public function testDlqLogStatusIsFailed(): void
     {
         $persisted = null;
 
@@ -151,7 +151,7 @@ class MessengerFailedEventSubscriberTest extends TestCase
         $event = $this->makeEvent($this->makeMessage(), new \RuntimeException('err'));
         $this->subscriber->onMessageFailed($event);
 
-        $this->assertSame('dlq', $persisted->getStatus());
+        $this->assertSame('failed', $persisted->getStatus());
     }
 
     public function testDlqLogErrorMessageIsTruncatedTo255Chars(): void
@@ -247,7 +247,7 @@ class MessengerFailedEventSubscriberTest extends TestCase
         $subscriber->onMessageFailed($event);
 
         $this->assertSame($existingLog, $persisted);
-        $this->assertSame(MessageLog::STATUS_DLQ, $persisted->getStatus());
+        $this->assertSame(MessageLog::STATUS_FAILED, $persisted->getStatus());
         $this->assertNull($persisted->getWamid());
         $this->assertStringContainsString('API timeout', $persisted->getErrorMessage());
     }
@@ -265,7 +265,7 @@ class MessengerFailedEventSubscriberTest extends TestCase
         $this->subscriber->onMessageFailed($event);
 
         $this->assertSame(99, $persisted->getLeadId());
-        $this->assertSame(MessageLog::STATUS_DLQ, $persisted->getStatus());
+        $this->assertSame(MessageLog::STATUS_FAILED, $persisted->getStatus());
     }
 
     public function testDoesNotLookupRepoWhenQueueLogIdIsNull(): void
@@ -341,7 +341,7 @@ class MessengerFailedEventSubscriberTest extends TestCase
         $this->assertSame(10, $persisted[0]->getLeadId());
         $this->assertSame('+5511111111111', $persisted[0]->getPhoneNumber());
         $this->assertSame('tmpl_a', $persisted[0]->getTemplateName());
-        $this->assertSame(MessageLog::STATUS_DLQ, $persisted[0]->getStatus());
+        $this->assertSame(MessageLog::STATUS_FAILED, $persisted[0]->getStatus());
         $this->assertStringContainsString('Redis down', $persisted[0]->getErrorMessage());
 
         $this->assertSame(20, $persisted[1]->getLeadId());
@@ -406,7 +406,7 @@ class MessengerFailedEventSubscriberTest extends TestCase
             ->method('write')
             ->with(
                 $this->isInstanceOf(MessageLog::class),
-                MessageLog::STATUS_DLQ,
+                MessageLog::STATUS_FAILED,
                 $this->isInstanceOf(\DateTime::class)
             );
 
@@ -433,6 +433,6 @@ class MessengerFailedEventSubscriberTest extends TestCase
         $this->subscriber->onMessageFailed($event);
 
         $this->assertNotNull($persisted);
-        $this->assertSame(MessageLog::STATUS_DLQ, $persisted->getStatus());
+        $this->assertSame(MessageLog::STATUS_FAILED, $persisted->getStatus());
     }
 }

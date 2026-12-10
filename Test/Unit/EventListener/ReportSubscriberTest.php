@@ -142,6 +142,7 @@ class ReportSubscriberTest extends TestCase
         $this->assertArrayHasKey('reply_rate', $columns);
 
         $this->assertStringContainsString('SUM', $columns['sent_count']['formula']);
+        $this->assertStringNotContainsString('dlq', $columns['failed_count']['formula'], 'Descartada não é falha');
         $this->assertStringContainsString('NULLIF', $columns['delivery_rate']['formula']);
         $this->assertStringContainsString('NULLIF', $columns['read_rate']['formula']);
         $this->assertStringContainsString('date_replied', $columns['replied_count']['formula']);
@@ -536,9 +537,9 @@ class ReportSubscriberTest extends TestCase
         $this->subscriber->onReportGraphGenerate($event);
     }
 
-    public function testPieStatusBucketsDlqIntoFailed(): void
+    public function testPieStatusFailedBucketComesFromFailedOnly(): void
     {
-        // dlq já é somado em 'failed' pelo SUM(status IN ('failed','dlq')) no SQL
+        // Descartada (dlq) não conta como falha: o SQL soma só status = 'failed'
         $fetchOneRow = ['sent' => 100, 'delivered' => 80, 'read_cnt' => 50, 'replied' => 0, 'failed' => 15];
 
         $captured = null;
@@ -550,13 +551,12 @@ class ReportSubscriberTest extends TestCase
 
         $this->subscriber->onReportGraphGenerate($event);
 
-        // dlq (5) deve somar em failed (10) → total 15
         $datasets = $captured['data']['datasets'][0]['data'];
         $this->assertSame(100, $datasets[0], 'sent bucket');
         $this->assertSame(80, $datasets[1], 'delivered bucket');
         $this->assertSame(50, $datasets[2], 'read bucket');
         $this->assertSame(0, $datasets[3], 'replied bucket');
-        $this->assertSame(15, $datasets[4], 'failed bucket deve incluir dlq');
+        $this->assertSame(15, $datasets[4], 'failed bucket');
     }
 
     public function testPieStatusAppliesFourColors(): void

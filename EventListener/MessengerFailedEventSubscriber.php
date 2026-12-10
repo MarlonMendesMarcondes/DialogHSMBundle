@@ -72,7 +72,9 @@ class MessengerFailedEventSubscriber implements EventSubscriberInterface
                 $log->setPhoneNumber($message->phone);
             }
 
-            $log->setStatus(MessageLog::STATUS_DLQ);
+            // Tentativas esgotadas = erro de envio (rede, 5xx, rate limit da 360dialog): é falha, não
+            // descarte. "Descartada" (dlq) fica só para quando o plugin decide não enviar.
+            $log->setStatus(MessageLog::STATUS_FAILED);
             $log->setWamid(null);
             $log->setErrorMessage(mb_substr($throwable->getMessage(), 0, 255));
             $log->setDateSent(new \DateTime());
@@ -81,7 +83,7 @@ class MessengerFailedEventSubscriber implements EventSubscriberInterface
             $this->entityManager->flush();
 
             try {
-                $this->leadEventLogWriter->write($log, MessageLog::STATUS_DLQ, $log->getDateSent() ?? new \DateTime());
+                $this->leadEventLogWriter->write($log, MessageLog::STATUS_FAILED, $log->getDateSent() ?? new \DateTime());
             } catch (\Throwable) {
                 // falha silenciosa — não interrompe o registro DLQ
             }

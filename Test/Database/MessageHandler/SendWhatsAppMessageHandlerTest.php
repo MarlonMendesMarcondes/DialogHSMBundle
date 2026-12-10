@@ -98,8 +98,8 @@ class SendWhatsAppMessageHandlerTest extends DatabaseTestCase
         ));
 
         $row = $this->connection->fetchAssociative("SELECT status, error_message FROM dialog_hsm_message_log WHERE lead_id = ?", [$lead]);
-        $this->assertSame('failed', $row['status']);
-        $this->assertStringContainsString('Campanha removida', (string) $row['error_message']);
+        $this->assertSame('dlq', $row['status']);
+        $this->assertSame('Campanha removida', $row['error_message']);
     }
 
     public function testMessageWhoseQueuedLogWasClearedIsNotSent(): void

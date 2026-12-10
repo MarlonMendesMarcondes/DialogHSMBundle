@@ -118,7 +118,7 @@ class ReportSubscriber implements EventSubscriberInterface
                 'alias'   => 'failed_count',
                 'label'   => 'dialoghsm.report.column.failed_count',
                 'type'    => 'int',
-                'formula' => 'SUM('.self::ML.'.status IN (\'failed\', \'dlq\'))',
+                'formula' => 'SUM('.self::ML.'.status = \'failed\')',
             ],
             'delivery_rate' => [
                 'alias'   => 'delivery_rate',
@@ -279,7 +279,7 @@ class ReportSubscriber implements EventSubscriberInterface
                         'SUM('.self::ML.'.status IN (\'delivered\',\'read\'))            AS del_cnt',
                         'SUM('.self::ML.'.status = \'read\')                            AS read_cnt',
                         'SUM('.self::ML.'.date_replied IS NOT NULL)                     AS replied_cnt',
-                        'SUM('.self::ML.'.status IN (\'failed\',\'dlq\'))               AS failed_cnt'
+                        'SUM('.self::ML.'.status = \'failed\')               AS failed_cnt'
                     )
                     ->groupBy('DATE('.self::ML.'.date_sent)')
                     ->orderBy('day', 'ASC');
@@ -341,7 +341,7 @@ class ReportSubscriber implements EventSubscriberInterface
                         'SUM('.self::ML.'.status IN (\'delivered\',\'read\'))           AS delivered',
                         'SUM('.self::ML.'.status = \'read\')                            AS read_cnt',
                         'SUM('.self::ML.'.date_replied IS NOT NULL)                     AS replied',
-                        'SUM('.self::ML.'.status IN (\'failed\',\'dlq\'))               AS failed'
+                        'SUM('.self::ML.'.status = \'failed\')               AS failed'
                     );
 
                     $row     = $conn->fetchAssociative($sq->getSQL(), $sq->getParameters());
@@ -379,7 +379,7 @@ class ReportSubscriber implements EventSubscriberInterface
                         'SUM('.self::ML.'.status IN (\'delivered\',\'read\'))          AS delivered',
                         'SUM('.self::ML.'.status = \'read\')                           AS `read`',
                         'SUM('.self::ML.'.date_replied IS NOT NULL)                    AS replied',
-                        'SUM('.self::ML.'.status IN (\'failed\',\'dlq\'))              AS failed',
+                        'SUM('.self::ML.'.status = \'failed\')              AS failed',
                         'COUNT(*) AS total'
                     )
                     ->groupBy(self::ML.'.template_name')
@@ -418,7 +418,7 @@ class ReportSubscriber implements EventSubscriberInterface
                         'SUM('.self::ML.'.status IN (\'delivered\',\'read\'))          AS delivered',
                         'SUM('.self::ML.'.status = \'read\')                           AS `read`',
                         'SUM('.self::ML.'.date_replied IS NOT NULL)                    AS replied',
-                        'SUM('.self::ML.'.status IN (\'failed\',\'dlq\'))              AS failed'
+                        'SUM('.self::ML.'.status = \'failed\')              AS failed'
                     )
                     ->groupBy(self::ML.'.template_name')
                     ->orderBy('MAX('.self::ML.'.date_sent)', 'DESC')

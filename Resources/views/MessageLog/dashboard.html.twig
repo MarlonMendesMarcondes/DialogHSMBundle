@@ -55,14 +55,23 @@
         {{ _self.statCard('dialoghsm.dashboard.failed',    stats24h.failed,  'ri-close-circle-line',  '#d9534f') }}
         {{ _self.statCard('dialoghsm.dashboard.dlq',       stats24h.dlq,       'ri-error-warning-line',    '#f0ad4e') }}
         {{ _self.statCard('dialoghsm.dashboard.invalid',   stats24h.invalid|default(0), 'ri-forbid-line',     '#a94442') }}
-        {% set processed24h = stats24h.sent + stats24h.failed + stats24h.dlq + stats24h.invalid|default(0) %}
-        {% set rate = processed24h > 0 ? (stats24h.sent / processed24h * 100)|round(1) : 0 %}
-        {{ _self.rateCard('dialoghsm.dashboard.success_rate', rate, rate >= 90 ? '#5cb85c' : (rate >= 70 ? '#f0ad4e' : '#d9534f')) }}
+    </div>
+    {# Sucesso: tudo que saiu da fila (descartada e inválida pesam). Envio: só o que chegou à
+       360dialog (aceita x falhou). Entrega: entregues entre as aceitas. #}
+    {% set processed24h = stats24h.sent + stats24h.failed + stats24h.dlq + stats24h.invalid|default(0) %}
+    {% set rate = processed24h > 0 ? (stats24h.sent / processed24h * 100)|round(1) : 0 %}
+    {% set attempted24h = stats24h.sent + stats24h.failed %}
+    {% set sendRate24h = attempted24h > 0 ? (stats24h.sent / attempted24h * 100)|round(1) : 0 %}
+    {% set deliveryRate24h = stats24h.sent > 0 ? (stats24h.delivered / stats24h.sent * 100)|round(1) : 0 %}
+    <div class="dialoghsm-stat-row">
+        {{ _self.rateCard('dialoghsm.dashboard.success_rate',  rate,            rate >= 90 ? '#5cb85c' : (rate >= 70 ? '#f0ad4e' : '#d9534f')) }}
+        {{ _self.rateCard('dialoghsm.dashboard.send_rate',     sendRate24h,     sendRate24h >= 90 ? '#5cb85c' : (sendRate24h >= 70 ? '#f0ad4e' : '#d9534f')) }}
+        {{ _self.rateCard('dialoghsm.dashboard.delivery_rate', deliveryRate24h, deliveryRate24h >= 90 ? '#5cb85c' : (deliveryRate24h >= 70 ? '#f0ad4e' : '#d9534f')) }}
     </div>
 
     {# ── Últimos 7 dias ── #}
     <h4 class="text-muted" style="margin: 0 0 12px;">{{ 'dialoghsm.dashboard.period.7d'|trans }}</h4>
-    <div class="dialoghsm-stat-row" style="margin-bottom: 32px;">
+    <div class="dialoghsm-stat-row">
         {{ _self.statCard('dialoghsm.dashboard.total',           stats7d.total,           'ri-send-plane-line',      '#555') }}
         {{ _self.statCard('dialoghsm.dashboard.queued',          stats7d.queued,          'ri-time-line',            '#888') }}
         {{ _self.statCard('dialoghsm.dashboard.pending_webhook', stats7d.pending_webhook, 'ri-loader-line',          '#b08020') }}
@@ -73,9 +82,16 @@
         {{ _self.statCard('dialoghsm.dashboard.failed',    stats7d.failed,   'ri-close-circle-line',  '#d9534f') }}
         {{ _self.statCard('dialoghsm.dashboard.dlq',       stats7d.dlq,       'ri-error-warning-line',    '#f0ad4e') }}
         {{ _self.statCard('dialoghsm.dashboard.invalid',   stats7d.invalid|default(0), 'ri-forbid-line',     '#a94442') }}
-        {% set processed7d = stats7d.sent + stats7d.failed + stats7d.dlq + stats7d.invalid|default(0) %}
-        {% set rate7 = processed7d > 0 ? (stats7d.sent / processed7d * 100)|round(1) : 0 %}
-        {{ _self.rateCard('dialoghsm.dashboard.success_rate', rate7, rate7 >= 90 ? '#5cb85c' : (rate7 >= 70 ? '#f0ad4e' : '#d9534f')) }}
+    </div>
+    {% set processed7d = stats7d.sent + stats7d.failed + stats7d.dlq + stats7d.invalid|default(0) %}
+    {% set rate7 = processed7d > 0 ? (stats7d.sent / processed7d * 100)|round(1) : 0 %}
+    {% set attempted7d = stats7d.sent + stats7d.failed %}
+    {% set sendRate7d = attempted7d > 0 ? (stats7d.sent / attempted7d * 100)|round(1) : 0 %}
+    {% set deliveryRate7d = stats7d.sent > 0 ? (stats7d.delivered / stats7d.sent * 100)|round(1) : 0 %}
+    <div class="dialoghsm-stat-row" style="margin-bottom: 32px;">
+        {{ _self.rateCard('dialoghsm.dashboard.success_rate',  rate7,            rate7 >= 90 ? '#5cb85c' : (rate7 >= 70 ? '#f0ad4e' : '#d9534f')) }}
+        {{ _self.rateCard('dialoghsm.dashboard.send_rate',     sendRate7d,     sendRate7d >= 90 ? '#5cb85c' : (sendRate7d >= 70 ? '#f0ad4e' : '#d9534f')) }}
+        {{ _self.rateCard('dialoghsm.dashboard.delivery_rate', deliveryRate7d, deliveryRate7d >= 90 ? '#5cb85c' : (deliveryRate7d >= 70 ? '#f0ad4e' : '#d9534f')) }}
     </div>
 
     {# ── Gráfico ── #}

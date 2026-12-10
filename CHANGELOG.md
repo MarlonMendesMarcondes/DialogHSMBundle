@@ -2,6 +2,11 @@
 
 Um bloco por dia, do mais novo para o mais antigo. Formato fixo: `## AAAA-MM-DD` e uma linha `- ` por mudança (a aba Atualizações da configuração do plugin lê este arquivo).
 
+## 2026-12-10
+- Envio descartado pelo plugin (campanha desativada além do prazo ou removida) aparece como "Descartada", não mais como "Falhou", e não conta como falha nos relatórios (a mensagem nem foi enviada); os descartes antigos são convertidos na atualização
+- Mensagem que esgota as tentativas por erro da 360dialog (rede, 5xx, limite) fica como "Falhou", não mais como "Descartada"; os registros antigos são convertidos na atualização
+- Painel do plugin com três índices por período: Taxa de Sucesso (como antes), Taxa de Envio (aceitas pela 360dialog entre aceitas e falhas) e Taxa de Entrega (entregues entre as aceitas)
+
 ## 2026-12-08
 - Imagem do header acima de 5 MB não reprova mais o envio: vai uma cópia reduzida (1600 px no lado maior, em media/images/dialoghsm), a original fica intacta
 - Pré-validação confere a mídia do header antes do envio: barra arquivo acima do limite do WhatsApp (imagem 5 MB, vídeo 16 MB, PDF 100 MB), link que responde 404/403, página no lugar do arquivo e tipo não aceito, que antes falhavam depois com "Media upload error"

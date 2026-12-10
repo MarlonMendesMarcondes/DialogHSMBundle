@@ -960,8 +960,8 @@ class SendWhatsAppMessageHandlerTest extends TestCase
         $this->mockBus->expects($this->never())->method('dispatch');
         $this->mockEntityManager->expects($this->once())
             ->method('persist')
-            ->with($this->callback(fn (MessageLog $log) => MessageLog::STATUS_FAILED === $log->getStatus()
-                && str_contains((string) $log->getErrorMessage(), 'Campanha desativada há mais de 3 dias')));
+            ->with($this->callback(fn (MessageLog $log) => MessageLog::STATUS_DLQ === $log->getStatus()
+                && 'Campanha desativada há mais de 3 dias — envio descartado' === $log->getErrorMessage()));
 
         $result = ($this->handler)($message);
 
@@ -1013,7 +1013,7 @@ class SendWhatsAppMessageHandlerTest extends TestCase
 
         $this->assertFalse($result['success']);
         $this->assertStringContainsString('Campanha desativada há mais de 3 dias', (string) $result['error']);
-        $this->assertSame(MessageLog::STATUS_FAILED, $queuedLog->getStatus());
+        $this->assertSame(MessageLog::STATUS_DLQ, $queuedLog->getStatus());
     }
 
     public function testInactiveCampaignWithoutKnownQueueFallsBackToMessengerRetry(): void
@@ -1035,8 +1035,8 @@ class SendWhatsAppMessageHandlerTest extends TestCase
         $this->mockBus->expects($this->never())->method('dispatch');
         $this->mockEntityManager->expects($this->once())
             ->method('persist')
-            ->with($this->callback(fn (MessageLog $log) => MessageLog::STATUS_FAILED === $log->getStatus()
-                && str_contains((string) $log->getErrorMessage(), 'Campanha removida')));
+            ->with($this->callback(fn (MessageLog $log) => MessageLog::STATUS_DLQ === $log->getStatus()
+                && 'Campanha removida' === $log->getErrorMessage()));
 
         $result = ($this->handler)($this->makeMessageWithCampaign());
 

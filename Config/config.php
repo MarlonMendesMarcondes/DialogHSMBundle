@@ -5,7 +5,7 @@ declare(strict_types=1);
 return [
     'name'        => '360dialog WhatsApp',
     'description' => 'Envia mensagens WhatsApp HSM via API 360dialog',
-    'version'     => '1.5.0',
+    'version'     => '1.5.1',
     'author'      => 'DialogHSM',
     'routes'      => [
         'main' => [

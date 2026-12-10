@@ -178,7 +178,7 @@ class SendWhatsAppMessageHandler
             }
 
             if (null !== $discardReason) {
-                $result = ['success' => false, 'response' => null, 'error' => $discardReason, 'http_status' => null, 'wamid' => null, 'retryable' => false];
+                $result = ['success' => false, 'response' => null, 'error' => $discardReason, 'http_status' => null, 'wamid' => null, 'retryable' => false, 'discarded' => true];
 
                 try {
                     $this->logMessage($message->leadId, $message->templateName, $message->phone, $message->whatsAppNumberName, $result, $message->campaignId, $message->campaignEventId, $message->queueLogId, $skipHousekeeping);
@@ -437,14 +437,18 @@ class SendWhatsAppMessageHandler
             $log->setPhoneNumber($phone);
         }
 
-        $invalid = (bool) ($result['invalid'] ?? false);
+        $invalid   = (bool) ($result['invalid'] ?? false);
+        $discarded = (bool) ($result['discarded'] ?? false);
 
         // pending_webhook = 360dialog aceitou (HTTP 200); a Meta ainda não confirmou.
         // failed aqui = erro de API (HTTP 4xx/5xx); rejeição da Meta vem via webhook.
         // invalid = barrada na pré-validação; a API nem foi chamada.
+        // dlq ("Descartada") = o plugin decidiu não enviar (campanha desativada além do prazo ou
+        // removida); a API nem foi chamada, então não é falha de envio.
         $status = match (true) {
             $result['success'] => MessageLog::STATUS_PENDING_WEBHOOK,
             $invalid           => MessageLog::STATUS_INVALID,
+            $discarded         => MessageLog::STATUS_DLQ,
             default            => MessageLog::STATUS_FAILED,
         };
 
@@ -456,7 +460,7 @@ class SendWhatsAppMessageHandler
         $log->setApiResponse(!empty($result['response']) ? json_encode($result['response']) : null);
         $log->setErrorMessage(match (true) {
             empty($result['error']) => null,
-            $invalid                => $result['error'],
+            $invalid, $discarded    => $result['error'],
             default                 => '[API 360dialog] '.$result['error'],
         });
         $log->setDateSent(new \DateTime());
@@ -467,7 +471,7 @@ class SendWhatsAppMessageHandler
         try {
             $this->leadEventLogWriter->write(
                 $log,
-                $result['success'] ? MessageLog::STATUS_SENT : ($invalid ? MessageLog::STATUS_INVALID : MessageLog::STATUS_FAILED),
+                $result['success'] ? MessageLog::STATUS_SENT : $status,
                 $log->getDateSent() ?? new \DateTime()
             );
         } catch (\Throwable) {
