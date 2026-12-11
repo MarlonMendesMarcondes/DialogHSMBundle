@@ -91,9 +91,11 @@ class PacedWorkerTest extends TestCase
     }
 
     /**
+     * @param array<string, mixed> $payloadExtra
+     *
      * @return array{id: int, lot_id: int, whatsapp_number_id: int, queue_log_id: string, payload: string, attempts: int}
      */
-    private function row(int $id = 7, int $attempts = 0): array
+    private function row(int $id = 7, int $attempts = 0, array $payloadExtra = []): array
     {
         $message = new SendWhatsAppMessage(
             leadId: 42,
@@ -114,7 +116,7 @@ class PacedWorkerTest extends TestCase
             'lot_id'             => 1,
             'whatsapp_number_id' => 5,
             'queue_log_id'       => 'uuid-1',
-            'payload'            => json_encode(PacedScheduler::toPayload($message)),
+            'payload'            => json_encode(PacedScheduler::toPayload($message) + $payloadExtra),
             'attempts'           => $attempts,
         ];
     }
@@ -168,6 +170,73 @@ class PacedWorkerTest extends TestCase
         $this->handler->expects($this->never())->method('__invoke');
 
         $this->assertNull($this->tick());
+    }
+
+    public function testInactiveCampaignRecordsWhenThePauseStartedInThePayload(): void
+    {
+        $this->campaigns = $this->createMock(CampaignActivityChecker::class);
+        $this->campaigns->method('getStatus')->willReturn(CampaignActivityChecker::INACTIVE);
+        $this->handler->method('getInactiveCampaignMaxDays')->willReturn(1);
+        $this->queue->method('claimDue')->willReturn([$this->row()]);
+
+        $this->handler->expects($this->never())->method('__invoke');
+        $this->queue->expects($this->once())->method('postpone')->with(
+            7,
+            $this->isInstanceOf(DateTimeImmutable::class),
+            false,
+            $this->callback(static fn (array $payload): bool => abs($payload['inactiveCampaignSince'] - time()) <= 5),
+        );
+
+        $this->assertSame(0, $this->tick());
+    }
+
+    public function testInactiveCampaignKeepsThePauseStartAcrossRechecks(): void
+    {
+        $since = time() - 3600;
+        $this->campaigns = $this->createMock(CampaignActivityChecker::class);
+        $this->campaigns->method('getStatus')->willReturn(CampaignActivityChecker::INACTIVE);
+        $this->handler->method('getInactiveCampaignMaxDays')->willReturn(1);
+        $this->queue->method('claimDue')->willReturn([$this->row(payloadExtra: ['inactiveCampaignSince' => $since])]);
+
+        $this->queue->expects($this->once())->method('postpone')->with(
+            7,
+            $this->anything(),
+            false,
+            $this->callback(static fn (array $payload): bool => $since === $payload['inactiveCampaignSince']),
+        );
+
+        $this->assertSame(0, $this->tick());
+    }
+
+    public function testInactiveCampaignPastTheDeadlineIsDiscardedByTheHandlerWithoutThrottle(): void
+    {
+        $since = time() - 86400 - 60;
+        $this->campaigns = $this->createMock(CampaignActivityChecker::class);
+        $this->campaigns->method('getStatus')->willReturn(CampaignActivityChecker::INACTIVE);
+        $this->handler->method('getInactiveCampaignMaxDays')->willReturn(1);
+        $this->queue->method('claimDue')->willReturn([$this->row(payloadExtra: ['inactiveCampaignSince' => $since])]);
+
+        $this->rateLimiter->expects($this->never())->method('throttlePaced');
+        $this->handler->expects($this->once())->method('__invoke')
+            ->with($this->callback(static fn (SendWhatsAppMessage $m): bool => $since === $m->inactiveCampaignSince), false, true, false)
+            ->willReturn(['success' => false, 'discarded' => true]);
+        $this->queue->expects($this->never())->method('postpone');
+        $this->queue->expects($this->once())->method('delete')->with(7);
+
+        $this->assertSame(1, $this->tick());
+    }
+
+    public function testDeletedCampaignIsDiscardedWithoutThrottle(): void
+    {
+        $this->campaigns = $this->createMock(CampaignActivityChecker::class);
+        $this->campaigns->method('getStatus')->willReturn(CampaignActivityChecker::DELETED);
+        $this->queue->method('claimDue')->willReturn([$this->row()]);
+
+        $this->rateLimiter->expects($this->never())->method('throttlePaced');
+        $this->handler->expects($this->once())->method('__invoke')->willReturn(['success' => false, 'discarded' => true]);
+        $this->queue->expects($this->once())->method('delete')->with(7);
+
+        $this->assertSame(1, $this->tick());
     }
 
     public function testInactiveCampaignIsHeldWithoutSpendingAnAttempt(): void

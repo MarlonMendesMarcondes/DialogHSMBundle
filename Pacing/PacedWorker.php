@@ -25,10 +25,11 @@ use Symfony\Component\Messenger\Exception\RecoverableMessageHandlingException;
  * estejam com backlog, e tem throttle próprio (namespace "paced").
  *
  * O envio passa pelo mesmo SendWhatsAppMessageHandler do consumo da fila, com o mesmo contrato:
- * log 'queued' apagado cancela, campanha removida falha, número despublicado falha. Como este
- * processo não consome fila do RabbitMQ, o que o handler devolveria à fila (campanha desativada,
- * número pausado por pagamento) volta como RecoverableMessageHandlingException, e o erro
- * transitório como TransientApiException: nos dois casos a mensagem é reagendada aqui.
+ * log 'queued' apagado cancela, campanha removida ou desativada além do prazo descarta, número
+ * despublicado falha. Como este processo não consome fila do RabbitMQ, o que o handler devolveria
+ * à fila (campanha desativada, número pausado por pagamento) volta como
+ * RecoverableMessageHandlingException, e o erro transitório como TransientApiException: nos dois
+ * casos a mensagem é reagendada aqui.
  */
 class PacedWorker
 {
@@ -186,15 +187,33 @@ class PacedWorker
 
             $campaignId = isset($payload['campaignId']) ? (int) $payload['campaignId'] : null;
 
-            if (null !== $campaignId && CampaignActivityChecker::INACTIVE === $this->campaignActivityChecker->getStatus($campaignId)) {
-                $this->queue->postpone($id, $this->minutesFromNow(self::INACTIVE_RECHECK_MIN), false);
+            // Campanha desativada: segura a mensagem até inactive_campaign_max_days, contados da
+            // primeira vez que ela encontrou a campanha desativada (gravado no payload — a data do
+            // agendamento não serve, o lote pode ter sido marcado dias antes). Passado o prazo, o
+            // handler descarta e registra "Descartada".
+            $campaignStatus = null !== $campaignId ? $this->campaignActivityChecker->getStatus($campaignId) : null;
+            $discard        = CampaignActivityChecker::DELETED === $campaignStatus;
 
-                return false;
+            if (CampaignActivityChecker::INACTIVE === $campaignStatus) {
+                $payload['inactiveCampaignSince'] = (int) ($payload['inactiveCampaignSince'] ?? time());
+                $maxDays                          = $this->handler->getInactiveCampaignMaxDays();
+
+                if (0 === $maxDays || time() - $payload['inactiveCampaignSince'] < $maxDays * 86400) {
+                    $this->queue->postpone($id, $this->minutesFromNow(self::INACTIVE_RECHECK_MIN), false, $payload);
+
+                    return false;
+                }
+
+                $discard = true;
             }
 
             $message = PacedScheduler::fromPayload($payload, $apiKey);
 
-            $this->rateLimiter->throttlePaced($message->whatsAppNumberName, $this->settings->getRatePerMinute());
+            // O descarte não chama a API: sai na hora, sem gastar o ritmo do lote
+            if (!$discard) {
+                $this->rateLimiter->throttlePaced($message->whatsAppNumberName, $this->settings->getRatePerMinute());
+            }
+
             $this->handler->__invoke($message, skipHousekeeping: false, skipRateLimit: true, skipRetry: false);
             $this->queue->delete($id);
 

@@ -87,14 +87,24 @@ class PacedQueue
 
     /**
      * Devolve a mensagem à fila para um novo horário, soltando a reserva.
+     *
+     * @param array<string, mixed>|null $payload grava o payload junto (ex.: início da pausa por campanha desativada)
      */
-    public function postpone(int $id, \DateTimeImmutable $dueAt, bool $countAttempt): void
+    public function postpone(int $id, \DateTimeImmutable $dueAt, bool $countAttempt, ?array $payload = null): void
     {
+        $params = ['due' => $dueAt->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s'), 'id' => $id];
+
+        if (null !== $payload) {
+            $params['payload'] = json_encode($payload, JSON_THROW_ON_ERROR);
+        }
+
         $this->connection->executeStatement(
             "UPDATE `{$this->table()}`
-             SET due_at = :due, claimed_by = NULL, claimed_at = NULL".($countAttempt ? ', attempts = attempts + 1' : '').'
+             SET due_at = :due, claimed_by = NULL, claimed_at = NULL"
+            .($countAttempt ? ', attempts = attempts + 1' : '')
+            .(null !== $payload ? ', payload = :payload' : '').'
              WHERE id = :id',
-            ['due' => $dueAt->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s'), 'id' => $id]
+            $params
         );
     }
 

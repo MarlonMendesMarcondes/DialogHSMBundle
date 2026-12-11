@@ -4,6 +4,7 @@ Um bloco por dia, do mais novo para o mais antigo. Formato fixo: `## AAAA-MM-DD`
 
 ## 2026-12-11
 - Mensagens descartadas (campanha desativada além do prazo ou removida) e canceladas saem da fila todas de uma vez, sem ocupar o limite de mensagens por execução do lote; antes um descarte grande saía no ritmo dos envios e levava horas, segurando as outras campanhas da mesma fila
+- Lotes programados também respeitam a espera máxima de campanha desativada: passado o prazo, a mensagem é descartada ("Descartada") em vez de ficar na fila para sempre; o prazo conta da primeira vez que a mensagem encontrou a campanha desativada, não da data do agendamento
 
 ## 2026-12-10
 - Envio descartado pelo plugin (campanha desativada além do prazo ou removida) aparece como "Descartada", não mais como "Falhou", e não conta como falha nos relatórios (a mensagem nem foi enviada); os descartes antigos são convertidos na atualização

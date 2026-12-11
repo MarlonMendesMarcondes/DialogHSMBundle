@@ -80,6 +80,18 @@ class PacedQueueTest extends DatabaseTestCase
         $this->assertSame([], $this->queue->claimDue('token', 50), 'adiada para o futuro');
     }
 
+    public function testPostponeWithPayloadStoresItAndKeepsAttemptsWhenNotCounted(): void
+    {
+        $id = $this->enqueue('-2 minutes');
+        $this->queue->claimDue('token', 50);
+
+        $this->queue->postpone($id, new \DateTimeImmutable('+5 minutes', new \DateTimeZone('UTC')), false, ['leadId' => 1, 'inactiveCampaignSince' => 1700000000]);
+
+        $row = $this->connection->fetchAssociative('SELECT payload, attempts FROM dialog_hsm_paced_message WHERE id = ?', [$id]);
+        $this->assertSame(['leadId' => 1, 'inactiveCampaignSince' => 1700000000], json_decode($row['payload'], true));
+        $this->assertSame(0, (int) $row['attempts']);
+    }
+
     public function testSecondsUntilNextDue(): void
     {
         $this->assertNull($this->queue->secondsUntilNextDue());

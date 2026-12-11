@@ -80,6 +80,7 @@ class PacedScheduler
             campaignEventId:    isset($payload['campaignEventId']) ? (int) $payload['campaignEventId'] : null,
             queueLogId:         isset($payload['queueLogId']) ? (string) $payload['queueLogId'] : null,
             legacy:             (bool) ($payload['legacy'] ?? false),
+            inactiveCampaignSince: isset($payload['inactiveCampaignSince']) ? (int) $payload['inactiveCampaignSince'] : null,
         );
     }
 }
