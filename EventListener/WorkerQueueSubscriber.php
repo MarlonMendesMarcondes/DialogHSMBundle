@@ -18,7 +18,10 @@ use Symfony\Component\Messenger\Stamp\HandledStamp;
  *
  * 1. Guarda em WorkerQueueContext a fila de cada mensagem recebida, para o handler devolver
  *    a mensagem de campanha desativada à mesma fila.
- * 2. Limite de mensagens por execução que não conta as devolvidas por campanha desativada.
+ * 2. Limite de mensagens por execução que não conta as devolvidas por campanha desativada nem
+ *    as que saíram da fila sem chamar a API (descartadas por prazo ou campanha removida,
+ *    canceladas): o limite existe para dosar envios, e um descarte em massa não pode levar
+ *    horas saindo no ritmo do lote.
  *    O --limit nativo conta toda mensagem recebida: numa fila compartilhada (filas são por
  *    número, não por campanha), mensagens de uma campanha pausada consumiriam o limite e
  *    travariam as campanhas ativas da mesma fila. Por isso o dialoghsm:consume passa o
@@ -53,7 +56,11 @@ class WorkerQueueSubscriber implements EventSubscriberInterface
     {
         $result = $event->getEnvelope()->last(HandledStamp::class)?->getResult();
 
-        if (is_array($result) && true === ($result['paused'] ?? false)) {
+        if (is_array($result) && (
+            true === ($result['paused'] ?? false)
+            || true === ($result['discarded'] ?? false)
+            || true === ($result['cancelled'] ?? false)
+        )) {
             return;
         }
 

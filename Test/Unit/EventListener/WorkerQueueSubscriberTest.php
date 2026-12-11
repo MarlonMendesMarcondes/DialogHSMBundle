@@ -71,6 +71,16 @@ class WorkerQueueSubscriberTest extends TestCase
         $this->assertFalse($this->runningWorkerStops(), 'Mensagens de campanha desativada não podem consumir o limite da execução.');
     }
 
+    public function testDiscardedAndCancelledMessagesDoNotCountTowardsLimit(): void
+    {
+        for ($i = 0; $i < 10; ++$i) {
+            $this->subscriber->onMessageHandled($this->handled(['success' => false, 'discarded' => true]));
+            $this->subscriber->onMessageHandled($this->handled(['success' => false, 'cancelled' => true]));
+        }
+
+        $this->assertFalse($this->runningWorkerStops(), 'Descarte e cancelamento não chamam a API: saem todos de uma vez, fora do limite.');
+    }
+
     public function testStopsWorkerWhenProcessedMessagesReachLimit(): void
     {
         $this->subscriber->onMessageHandled($this->handled(['success' => true]));

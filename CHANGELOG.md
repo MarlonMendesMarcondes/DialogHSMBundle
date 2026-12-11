@@ -2,6 +2,9 @@
 
 Um bloco por dia, do mais novo para o mais antigo. Formato fixo: `## AAAA-MM-DD` e uma linha `- ` por mudança (a aba Atualizações da configuração do plugin lê este arquivo).
 
+## 2026-12-11
+- Mensagens descartadas (campanha desativada além do prazo ou removida) e canceladas saem da fila todas de uma vez, sem ocupar o limite de mensagens por execução do lote; antes um descarte grande saía no ritmo dos envios e levava horas, segurando as outras campanhas da mesma fila
+
 ## 2026-12-10
 - Envio descartado pelo plugin (campanha desativada além do prazo ou removida) aparece como "Descartada", não mais como "Falhou", e não conta como falha nos relatórios (a mensagem nem foi enviada); os descartes antigos são convertidos na atualização
 - Mensagem que esgota as tentativas por erro da 360dialog (rede, 5xx, limite) fica como "Falhou", não mais como "Descartada"; os registros antigos são convertidos na atualização
