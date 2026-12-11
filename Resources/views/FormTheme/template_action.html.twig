@@ -27,6 +27,7 @@
     {% endif %}
     {% if form.send_delay is defined %}{{ form_row(form.send_delay) }}{% endif %}
     {% if form.batch_limit is defined %}{{ form_row(form.batch_limit) }}{% endif %}
+    {% if form.deactivate_when_done is defined %}{{ form_row(form.deactivate_when_done) }}{% endif %}
 
     <details class="mt-md">
         <summary style="cursor:pointer;">{{ 'dialoghsm.campaign.template.advanced'|trans }}</summary>

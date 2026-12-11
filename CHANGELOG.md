@@ -3,6 +3,7 @@
 Um bloco por dia, do mais novo para o mais antigo. Formato fixo: `## AAAA-MM-DD` e uma linha `- ` por mudança (a aba Atualizações da configuração do plugin lê este arquivo).
 
 ## 2026-12-11
+- Opção "Desativar a campanha ao terminar o envio" na ação de envio com fila: quando todos os contatos saíram da fila (enviados, descartados ou com falha), sem contato aguardando nem evento agendado e 10 minutos depois do último envio, a campanha é desativada sozinha e o criador recebe uma notificação; substitui o término programado, que descartava o que ainda estava na fila. Não vale se houver passo depois da ação
 - Mensagens descartadas (campanha desativada além do prazo ou removida) e canceladas saem da fila todas de uma vez, sem ocupar o limite de mensagens por execução do lote; antes um descarte grande saía no ritmo dos envios e levava horas, segurando as outras campanhas da mesma fila
 - Lotes programados também respeitam a espera máxima de campanha desativada: passado o prazo, a mensagem é descartada ("Descartada") em vez de ficar na fila para sempre; o prazo conta da primeira vez que a mensagem encontrou a campanha desativada, não da data do agendamento
 

@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace MauticPlugin\DialogHSMBundle\Form\Type;
 
+use Mautic\CoreBundle\Form\Type\YesNoButtonGroupType;
 use MauticPlugin\DialogHSMBundle\Pacing\PacedSettings;
+use MauticPlugin\DialogHSMBundle\Service\CampaignAutoFinisher;
 use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
 use Symfony\Component\Form\Extension\Core\Type\IntegerType;
 use Symfony\Component\Form\FormBuilderInterface;
@@ -39,6 +41,16 @@ class SendWhatsAppTemplateQueueType extends SendWhatsAppQueueType
         if ($this->isPacedEnabled()) {
             $this->addPacedFields($builder);
         }
+
+        $builder->add(
+            CampaignAutoFinisher::PROPERTY,
+            YesNoButtonGroupType::class,
+            [
+                'label' => 'dialoghsm.campaign.deactivate_when_done',
+                'attr'  => ['tooltip' => 'dialoghsm.campaign.deactivate_when_done.tooltip'],
+                'help'  => 'dialoghsm.campaign.deactivate_when_done.help',
+            ]
+        );
     }
 
     public function getBlockPrefix(): string
