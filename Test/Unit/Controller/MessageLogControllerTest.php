@@ -47,7 +47,7 @@ class MessageLogControllerTest extends TestCase
     private function makeController(array $extraMethods = [], bool $withParams = false, string $timezone = 'UTC'): MessageLogController&MockObject
     {
         $methods = array_unique(array_merge(
-            ['isCsrfTokenValid', 'postActionRedirect', 'delegateView', 'generateUrl'],
+            ['isCsrfTokenValid', 'postActionRedirect', 'delegateView', 'generateUrl', 'isGrantedAny'],
             $extraMethods
         ));
 
@@ -55,6 +55,7 @@ class MessageLogControllerTest extends TestCase
             ->disableOriginalConstructor()
             ->onlyMethods($methods)
             ->getMock();
+        $controller->method('isGrantedAny')->willReturn(true);
 
         if ($withParams) {
             $params = $this->createMock(CoreParametersHelper::class);
@@ -361,11 +362,12 @@ class MessageLogControllerTest extends TestCase
      */
     public function testDashboardCacheHitSkipsRepositoryQueries(): void
     {
-        $methods = ['isCsrfTokenValid', 'postActionRedirect', 'delegateView', 'generateUrl'];
+        $methods = ['isCsrfTokenValid', 'postActionRedirect', 'delegateView', 'generateUrl', 'isGrantedAny'];
         $controller = $this->getMockBuilder(MessageLogController::class)
             ->disableOriginalConstructor()
             ->onlyMethods($methods)
             ->getMock();
+        $controller->method('isGrantedAny')->willReturn(true);
 
         $params = $this->createMock(CoreParametersHelper::class);
         $params->method('get')->willReturn('UTC');
@@ -424,11 +426,12 @@ class MessageLogControllerTest extends TestCase
      */
     public function testDashboardCacheKeysContainHourSlot(): void
     {
-        $methods = ['isCsrfTokenValid', 'postActionRedirect', 'delegateView', 'generateUrl'];
+        $methods = ['isCsrfTokenValid', 'postActionRedirect', 'delegateView', 'generateUrl', 'isGrantedAny'];
         $controller = $this->getMockBuilder(MessageLogController::class)
             ->disableOriginalConstructor()
             ->onlyMethods($methods)
             ->getMock();
+        $controller->method('isGrantedAny')->willReturn(true);
 
         $params = $this->createMock(CoreParametersHelper::class);
         $params->method('get')->willReturn('UTC');

@@ -12,11 +12,28 @@ use Symfony\Component\HttpFoundation\Response;
 
 class WhatsAppMessageController extends FormController
 {
+    protected function isGrantedAny(string ...$permissions): bool
+    {
+        return (bool) $this->security?->isGranted($permissions, 'MATCH_ONE');
+    }
+
+    /**
+     * O core só valida o token CSRF (header X-CSRF-Token) em POST AJAX sob /s/. A tela sempre
+     * apaga por AJAX; um POST comum vindo de fora passaria sem token.
+     */
+    private function isNonAjaxPost(Request $request): bool
+    {
+        return Request::METHOD_POST === $request->getMethod() && !$request->isXmlHttpRequest();
+    }
     /**
      * @return \Symfony\Component\HttpFoundation\JsonResponse|Response
      */
     public function indexAction(Request $request, int $page = 1)
     {
+        if (!$this->isGrantedAny('dialoghsm:whatsappmessages:view')) {
+            return $this->accessDenied();
+        }
+
         $model = $this->getModel('dialoghsm.whatsappmessage');
         \assert($model instanceof WhatsAppMessageModel);
 
@@ -83,6 +100,10 @@ class WhatsAppMessageController extends FormController
      */
     public function newAction(Request $request)
     {
+        if (!$this->isGrantedAny('dialoghsm:whatsappmessages:create')) {
+            return $this->accessDenied();
+        }
+
         $model  = $this->getModel('dialoghsm.whatsappmessage');
         \assert($model instanceof WhatsAppMessageModel);
         $entity = $model->getEntity();
@@ -149,6 +170,10 @@ class WhatsAppMessageController extends FormController
      */
     public function editAction(Request $request, int $objectId, bool $ignorePost = false)
     {
+        if (!$this->isGrantedAny('dialoghsm:whatsappmessages:edit')) {
+            return $this->accessDenied();
+        }
+
         $model  = $this->getModel('dialoghsm.whatsappmessage');
         \assert($model instanceof WhatsAppMessageModel);
         $entity = $model->getEntity($objectId);
@@ -226,6 +251,10 @@ class WhatsAppMessageController extends FormController
      */
     public function deleteAction(Request $request, int $objectId)
     {
+        if (!$this->isGrantedAny('dialoghsm:whatsappmessages:delete') || $this->isNonAjaxPost($request)) {
+            return $this->accessDenied();
+        }
+
         $postActionVars = [
             'returnUrl'       => $this->generateUrl('mautic_dialoghsm_message_index'),
             'contentTemplate' => 'MauticPlugin\DialogHSMBundle\Controller\WhatsAppMessageController::indexAction',

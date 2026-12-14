@@ -54,10 +54,11 @@ class WhatsAppNumberControllerTest extends TestCase
 
         $this->controller = $this->getMockBuilder(WhatsAppNumberController::class)
             ->disableOriginalConstructor()
-            ->onlyMethods(['getModel', 'generateUrl'])
+            ->onlyMethods(['getModel', 'generateUrl', 'isGrantedAny'])
             ->getMock();
 
         $this->controller->method('getModel')->willReturn($this->model);
+        $this->controller->method('isGrantedAny')->willReturn(true);
         $this->controller->setMultiWebhookService($this->service);
         $this->controller->setPartnerApi($this->partnerApi);
         $this->controller->setPartnerConfigProvider($this->partnerConfigProvider);
@@ -69,6 +70,17 @@ class WhatsAppNumberControllerTest extends TestCase
         $translator->method('trans')->willReturnArgument(0);
         $prop = new \ReflectionProperty(\Mautic\CoreBundle\Controller\CommonController::class, 'translator');
         $prop->setValue($this->controller, $translator);
+    }
+
+    /**
+     * A tela faz estes POSTs por AJAX: é o que leva o core a validar o token CSRF.
+     */
+    private function ajaxPost(string $uri): Request
+    {
+        $request = Request::create($uri, 'POST');
+        $request->headers->set('X-Requested-With', 'XMLHttpRequest');
+
+        return $request;
     }
 
     private function makeEligibleEntity(): WhatsAppNumber
@@ -161,7 +173,7 @@ class WhatsAppNumberControllerTest extends TestCase
     {
         $this->model->method('getEntity')->with(99)->willReturn(null);
 
-        $request  = Request::create('/dialoghsm/numbers/99/webhook/register', 'POST');
+        $request  = $this->ajaxPost('/dialoghsm/numbers/99/webhook/register');
         $response = $this->controller->webhookRegisterAction($request, 99);
 
         $this->assertSame(404, $response->getStatusCode());
@@ -180,7 +192,7 @@ class WhatsAppNumberControllerTest extends TestCase
             ->with('apikey', $webhookUrl)
             ->willReturn(['success' => true, 'action' => 'created', 'message' => 'OK']);
 
-        $request = Request::create('/dialoghsm/numbers/1/webhook/register', 'POST');
+        $request = $this->ajaxPost('/dialoghsm/numbers/1/webhook/register');
         $this->controller->webhookRegisterAction($request, 1);
     }
 
@@ -192,7 +204,7 @@ class WhatsAppNumberControllerTest extends TestCase
         $this->controller->method('generateUrl')->willReturn($webhookUrl);
         $this->service->method('register')->willReturn(['success' => true, 'action' => 'created', 'message' => 'OK']);
 
-        $request = Request::create('/dialoghsm/numbers/1/webhook/register', 'POST');
+        $request = $this->ajaxPost('/dialoghsm/numbers/1/webhook/register');
         $body    = json_decode((string) $this->controller->webhookRegisterAction($request, 1)->getContent(), true);
 
         $this->assertArrayHasKey('url', $body);
@@ -208,7 +220,7 @@ class WhatsAppNumberControllerTest extends TestCase
         $serviceResult = ['success' => false, 'action' => 'create', 'message' => 'server error'];
         $this->service->method('register')->willReturn($serviceResult);
 
-        $request = Request::create('/dialoghsm/numbers/1/webhook/register', 'POST');
+        $request = $this->ajaxPost('/dialoghsm/numbers/1/webhook/register');
         $body    = json_decode((string) $this->controller->webhookRegisterAction($request, 1)->getContent(), true);
 
         $this->assertFalse($body['success']);
@@ -232,7 +244,7 @@ class WhatsAppNumberControllerTest extends TestCase
     {
         $this->model->method('getEntity')->with(99)->willReturn(null);
 
-        $request  = Request::create('/dialoghsm/numbers/99/balance/check', 'POST');
+        $request  = $this->ajaxPost('/dialoghsm/numbers/99/balance/check');
         $response = $this->controller->balanceCheckAction($request, 99);
 
         $this->assertSame(404, $response->getStatusCode());
@@ -246,7 +258,7 @@ class WhatsAppNumberControllerTest extends TestCase
 
         $this->partnerApi->expects($this->never())->method('getChannelBalance');
 
-        $request  = Request::create('/dialoghsm/numbers/1/balance/check', 'POST');
+        $request  = $this->ajaxPost('/dialoghsm/numbers/1/balance/check');
         $response = $this->controller->balanceCheckAction($request, 1);
 
         $this->assertSame(400, $response->getStatusCode());
@@ -258,7 +270,7 @@ class WhatsAppNumberControllerTest extends TestCase
         $entity->setClientId('client1');
         $this->model->method('getEntity')->willReturn($entity);
 
-        $request  = Request::create('/dialoghsm/numbers/1/balance/check', 'POST');
+        $request  = $this->ajaxPost('/dialoghsm/numbers/1/balance/check');
         $response = $this->controller->balanceCheckAction($request, 1);
 
         $this->assertSame(400, $response->getStatusCode());
@@ -272,7 +284,7 @@ class WhatsAppNumberControllerTest extends TestCase
 
         $this->partnerApi->expects($this->never())->method('getChannelBalance');
 
-        $request  = Request::create('/dialoghsm/numbers/1/balance/check', 'POST');
+        $request  = $this->ajaxPost('/dialoghsm/numbers/1/balance/check');
         $response = $this->controller->balanceCheckAction($request, 1);
 
         $this->assertSame(400, $response->getStatusCode());
@@ -310,7 +322,7 @@ class WhatsAppNumberControllerTest extends TestCase
             ->method('recordIfNewRecharge')
             ->with($entity, '2026-05-13T13:51:11.821Z', 52.0, 48.15, 'usd');
 
-        $request  = Request::create('/dialoghsm/numbers/1/balance/check', 'POST');
+        $request  = $this->ajaxPost('/dialoghsm/numbers/1/balance/check');
         $body     = json_decode((string) $this->controller->balanceCheckAction($request, 1)->getContent(), true);
 
         $this->assertTrue($body['success']);
@@ -335,7 +347,7 @@ class WhatsAppNumberControllerTest extends TestCase
         $this->balanceAlertService->expects($this->never())->method('checkAndNotify');
         $this->balanceHistoryRecorder->expects($this->never())->method('recordIfNewRecharge');
 
-        $request = Request::create('/dialoghsm/numbers/1/balance/check', 'POST');
+        $request = $this->ajaxPost('/dialoghsm/numbers/1/balance/check');
         $body    = json_decode((string) $this->controller->balanceCheckAction($request, 1)->getContent(), true);
 
         $this->assertFalse($body['success']);

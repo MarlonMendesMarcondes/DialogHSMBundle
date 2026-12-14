@@ -38,11 +38,6 @@ return [
                 'controller' => 'MauticPlugin\DialogHSMBundle\Controller\WhatsAppNumberController::balanceCheckAction',
                 'methods'    => ['POST'],
             ],
-            'mautic_dialoghsm_log_simulate_status' => [
-                'path'       => '/dialoghsm/logs/{logId}/simulate-status',
-                'controller' => 'MauticPlugin\DialogHSMBundle\Controller\MessageLogController::simulateStatusAction',
-                'methods'    => ['POST'],
-            ],
             'mautic_dialoghsm_log_purge_queued' => [
                 'path'       => '/dialoghsm/logs/purge-queued',
                 'controller' => 'MauticPlugin\DialogHSMBundle\Controller\MessageLogController::purgeQueuedAction',
@@ -83,6 +78,7 @@ return [
                 // Dashboard → peer de Relatórios (mautic.report.reports = priority 20)
                 'dialoghsm.menu.dashboard' => [
                     'route'     => 'mautic_dialoghsm_dashboard',
+                    'access'    => ['dialoghsm:numbers:view', 'dialoghsm:whatsappmessages:view'],
                     'iconClass' => 'ri-bar-chart-2-fill',
                     'priority'  => 15,
                     'checks'    => [
@@ -94,6 +90,7 @@ return [
                 // Messages → Canais (junto com Email para configurar disparos)
                 'dialoghsm.menu.messages' => [
                     'route'    => 'mautic_dialoghsm_message_index',
+                    'access'   => 'dialoghsm:whatsappmessages:view',
                     'parent'   => 'mautic.core.channels',
                     'priority' => 0,
                     'checks'   => [
@@ -105,11 +102,13 @@ return [
                 // Grupo WhatsApp → Numbers + Logs
                 'dialoghsm.menu.whatsapp' => [
                     'id'        => 'mautic_dialoghsm_whatsapp_root',
+                    'access'    => ['dialoghsm:numbers:view', 'dialoghsm:whatsappmessages:view'],
                     'iconClass' => 'ri-whatsapp-fill',
                     'priority'  => 35,
                 ],
                 'dialoghsm.menu.numbers' => [
                     'route'    => 'mautic_dialoghsm_number_index',
+                    'access'   => 'dialoghsm:numbers:view',
                     'parent'   => 'dialoghsm.menu.whatsapp',
                     'priority' => 0,
                     'checks'   => [
@@ -120,6 +119,7 @@ return [
                 ],
                 'dialoghsm.menu.logs' => [
                     'route'    => 'mautic_dialoghsm_log_index',
+                    'access'   => ['dialoghsm:numbers:view', 'dialoghsm:whatsappmessages:view'],
                     'parent'   => 'dialoghsm.menu.whatsapp',
                     'priority' => -1,
                     'checks'   => [
