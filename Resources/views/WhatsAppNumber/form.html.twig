@@ -20,12 +20,12 @@
         {{ form_row(form.apiKey) }}
         {% if entity.id and entity.apiKey is not empty %}
             <p class="help-block" style="margin-top:-10px">
-                <span class="label label-success"><i class="ri-shield-keyhole-line"></i> API Key configured</span>
-                &nbsp;Leave blank to keep the current key.
+                <span class="label label-success"><i class="ri-shield-keyhole-line"></i> {{ 'dialoghsm.number.apikey.configured'|trans }}</span>
+                &nbsp;{{ 'dialoghsm.number.apikey.keep_blank'|trans }}
             </p>
         {% else %}
             <p class="help-block" style="margin-top:-10px">
-                <span class="label label-warning"><i class="ri-key-line"></i> API Key not set</span>
+                <span class="label label-warning"><i class="ri-key-line"></i> {{ 'dialoghsm.number.apikey.not_set'|trans }}</span>
             </p>
         {% endif %}
     </div>
