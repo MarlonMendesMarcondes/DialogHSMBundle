@@ -31,6 +31,12 @@ class WhatsAppNumber extends FormEntity
     /** @var array<int, array{period_date: string, total_price: float}>|null */
     private ?array $balanceUsageSnapshot = null;
 
+    /** Segredo que vai na URL do webhook registrada na 360dialog; null = número ainda na URL antiga, sem token. */
+    private ?string $webhookToken = null;
+
+    /** Quando o token passou a valer: a URL antiga ainda é aceita por WEBHOOK_LEGACY_GRACE depois disso. */
+    private ?\DateTimeInterface $webhookTokenDate = null;
+
     public static function loadMetadata(ORM\ClassMetadata $metadata): void
     {
         $builder = new ClassMetadataBuilder($metadata);
@@ -116,6 +122,19 @@ class WhatsAppNumber extends FormEntity
         $builder
             ->createField('balanceUsageSnapshot', 'json')
             ->columnName('balance_usage_snapshot')
+            ->nullable()
+            ->build();
+
+        $builder
+            ->createField('webhookToken', 'string')
+            ->columnName('webhook_token')
+            ->length(64)
+            ->nullable()
+            ->build();
+
+        $builder
+            ->createField('webhookTokenDate', 'datetime')
+            ->columnName('webhook_token_date')
             ->nullable()
             ->build();
     }
@@ -326,4 +345,24 @@ class WhatsAppNumber extends FormEntity
         return $this;
     }
 
+    public function getWebhookToken(): ?string
+    {
+        return $this->webhookToken;
+    }
+
+    public function getWebhookTokenDate(): ?\DateTimeInterface
+    {
+        return $this->webhookTokenDate;
+    }
+
+    /**
+     * Sem isChanged(): estado de sistema, gravado só depois que a 360dialog aceitou a URL com o token.
+     */
+    public function setWebhookToken(?string $token, ?\DateTimeInterface $since = null): self
+    {
+        $this->webhookToken     = $token;
+        $this->webhookTokenDate = null === $token ? null : ($since ?? new \DateTime());
+
+        return $this;
+    }
 }

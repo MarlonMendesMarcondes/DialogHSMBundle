@@ -5,7 +5,7 @@ declare(strict_types=1);
 return [
     'name'        => '360dialog WhatsApp',
     'description' => 'Envia mensagens WhatsApp HSM via API 360dialog',
-    'version'     => '1.5.1',
+    'version'     => '1.5.2',
     'author'      => 'DialogHSM',
     'routes'      => [
         'main' => [
@@ -64,6 +64,14 @@ return [
             ],
         ],
         'public' => [
+            // URL com o token secreto do número (registrada pelo plugin na 360dialog). Vem antes da
+            // rota antiga, que só vale para número ainda sem token ou dentro do prazo de transição.
+            'mautic_dialoghsm_webhook_token' => [
+                'path'       => '/dialoghsm/webhook/{phoneNumber}/{token}',
+                'controller' => 'MauticPlugin\DialogHSMBundle\Controller\WebhookController::processAction',
+                'methods'    => ['POST'],
+                'requirements' => ['token' => '[A-Za-z0-9]{32,64}'],
+            ],
             'mautic_dialoghsm_webhook' => [
                 'path'       => '/dialoghsm/webhook/{phoneNumber}',
                 'controller' => 'MauticPlugin\DialogHSMBundle\Controller\WebhookController::processAction',

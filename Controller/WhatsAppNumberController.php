@@ -15,11 +15,11 @@ use MauticPlugin\DialogHSMBundle\Service\MultiWebhookService;
 use MauticPlugin\DialogHSMBundle\DTO\TemplateDefinition;
 use MauticPlugin\DialogHSMBundle\Service\PartnerConfigProvider;
 use MauticPlugin\DialogHSMBundle\Service\TemplateCategoryResolver;
+use MauticPlugin\DialogHSMBundle\Service\WebhookRegistrar;
 use Symfony\Contracts\Service\Attribute\Required;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
 class WhatsAppNumberController extends FormController
 {
@@ -30,6 +30,13 @@ class WhatsAppNumberController extends FormController
     private BalanceHistoryRecorder $balanceHistoryRecorder;
     private WhatsAppNumberBalanceHistoryRepository $balanceHistoryRepository;
     private TemplateCategoryResolver $templateResolver;
+    private WebhookRegistrar $webhookRegistrar;
+
+    #[Required]
+    public function setWebhookRegistrar(WebhookRegistrar $webhookRegistrar): void
+    {
+        $this->webhookRegistrar = $webhookRegistrar;
+    }
 
     #[Required]
     public function setTemplateResolver(TemplateCategoryResolver $templateResolver): void
@@ -460,6 +467,13 @@ class WhatsAppNumberController extends FormController
 
         $result = $this->multiWebhookService->check($entity->getApiKey() ?? '');
 
+        // O token na URL autentica o webhook: quem só pode ver o número não precisa dele.
+        foreach ($result['destinations'] ?? [] as $i => $dest) {
+            if (isset($dest['url']) && is_string($dest['url'])) {
+                $result['destinations'][$i]['url'] = WebhookRegistrar::mask($dest['url']);
+            }
+        }
+
         return new JsonResponse($result);
     }
 
@@ -481,15 +495,9 @@ class WhatsAppNumberController extends FormController
             return new JsonResponse(['error' => 'Number not found'], 404);
         }
 
-        $webhookUrl = $this->generateUrl(
-            'mautic_dialoghsm_webhook',
-            ['phoneNumber' => $entity->getPhoneNumber()],
-            UrlGeneratorInterface::ABSOLUTE_URL
-        );
+        $result = $this->webhookRegistrar->register($entity, $request->getSchemeAndHttpHost());
 
-        $result = $this->multiWebhookService->register($entity->getApiKey() ?? '', $webhookUrl);
-
-        return new JsonResponse(array_merge($result, ['url' => $webhookUrl]));
+        return new JsonResponse($result);
     }
 
     public function balanceCheckAction(Request $request, int $objectId): JsonResponse

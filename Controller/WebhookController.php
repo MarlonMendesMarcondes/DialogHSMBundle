@@ -17,12 +17,12 @@ class WebhookController extends AbstractController
         private readonly LoggerInterface $logger,
     ) {}
 
-    public function processAction(Request $request, string $phoneNumber): JsonResponse
+    public function processAction(Request $request, string $phoneNumber, ?string $token = null): JsonResponse
     {
         $payload = json_decode($request->getContent(), true) ?? [];
 
         try {
-            $status = $this->processor->process($phoneNumber, $payload);
+            $status = $this->processor->process($phoneNumber, $payload, $token);
         } catch (\Throwable $e) {
             // Falha transitória (DB, Doctrine, etc.): responder erro para que a Meta
             // reentregue o webhook dentro da janela de retry de 7 dias, em vez de

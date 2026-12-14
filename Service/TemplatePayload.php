@@ -26,6 +26,8 @@ final class TemplatePayload
     /** Chave do payloadData da Mensagem WhatsApp com os campos guiados. */
     public const STORED_KEY = 'hsm';
 
+    private const MAX_BUTTON_INDEX = 9;
+
     /**
      * Rótulos que buildPayload() lê como controle, e não como variável do body. Mesma lista que a
      * Mensagem WhatsApp usa para montar "vars" automaticamente quando o item não existe.
@@ -78,7 +80,9 @@ final class TemplatePayload
         $buttons = [];
         foreach (is_array($params['buttons'] ?? null) ? $params['buttons'] : [] as $index => $button) {
             $type = is_array($button) && is_scalar($button['type'] ?? null) ? strtolower(trim((string) $button['type'])) : '';
-            if (ctype_digit((string) $index) && '' !== $type) {
+            // Template do WhatsApp tem no máximo 10 botões (índices 0–9). Índice maior viria de configuração
+            // adulterada e faria o laço abaixo montar arrays do tamanho do índice.
+            if (ctype_digit((string) $index) && (int) $index <= self::MAX_BUTTON_INDEX && '' !== $type) {
                 $buttons[(int) $index] = [$type, is_scalar($button['value'] ?? null) ? (string) $button['value'] : ''];
             }
         }

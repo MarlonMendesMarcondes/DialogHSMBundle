@@ -162,6 +162,13 @@
     var registerUrl = '{{ path('mautic_dialoghsm_number_webhook_register', {'objectId': entity.getId()}) }}';
     var resultDiv   = document.getElementById('webhook-result');
 
+    // Tudo o que vem da 360dialog (nome, URL, mensagem de erro) entra na página escapado.
+    function esc(value) {
+        var el = document.createElement('span');
+        el.textContent = null == value ? '' : String(value);
+        return el.innerHTML;
+    }
+
     function showResult(html, type) {
         resultDiv.className = 'alert alert-' + type;
         resultDiv.innerHTML = html;
@@ -170,7 +177,7 @@
 
     function formatCheck(data) {
         if (data.error) {
-            return '<strong>Erro:</strong> ' + data.error;
+            return '<strong>Erro:</strong> ' + esc(data.error);
         }
         var html = '<strong>{{ 'dialoghsm.number.webhook.enabled'|trans }}:</strong> ' + (data.enabled ? '✓' : '✗') + '<br>';
         var dests = data.destinations || [];
@@ -179,7 +186,7 @@
         } else {
             html += '<strong>{{ 'dialoghsm.number.webhook.destinations'|trans }}:</strong><ul style="margin:4px 0 0 0">';
             dests.forEach(function (d) {
-                html += '<li><code>' + d.name + '</code>: <span style="word-break:break-all">' + d.url + '</span></li>';
+                html += '<li><code>' + esc(d.name) + '</code>: <span style="word-break:break-all">' + esc(d.url) + '</span></li>';
             });
             html += '</ul>';
         }
@@ -200,11 +207,19 @@
             headers: { 'X-Requested-With': 'XMLHttpRequest' },
             success: function (d) {
                 if (d.success) {
-                    var msg = '✓ <strong>' + d.action + '</strong>';
-                    if (d.url) msg += '<br><code>' + d.url + '</code>';
-                    showResult(msg, 'success');
+                    var msg = '✓ <strong>' + esc(d.action) + '</strong>';
+                    if (d.url) msg += '<br><code>' + esc(d.url) + '</code>';
+                    var others = d.other_destinations || [];
+                    if (others.length) {
+                        msg += '<br><br><strong>{{ 'dialoghsm.number.webhook.other_destinations'|trans|e('js') }}</strong><ul style="margin:4px 0 0 0">';
+                        others.forEach(function (o) {
+                            msg += '<li><code>' + esc(o.name) + '</code>: <span style="word-break:break-all">' + esc(o.url) + '</span></li>';
+                        });
+                        msg += '</ul>';
+                    }
+                    showResult(msg, others.length ? 'warning' : 'success');
                 } else {
-                    showResult('<strong>Erro [' + d.action + ']:</strong> ' + d.message, 'danger');
+                    showResult('<strong>Erro [' + esc(d.action) + ']:</strong> ' + esc(d.message), 'danger');
                 }
             },
             error: function (x) { showResult('HTTP ' + x.status, 'danger'); }

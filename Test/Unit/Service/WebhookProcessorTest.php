@@ -138,6 +138,79 @@ class WebhookProcessorTest extends TestCase
     }
 
     // =========================================================================
+    // Token do webhook (auditoria 2026-12, itens 5, 8 e 16)
+    // =========================================================================
+
+    private const TOKEN = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718';
+
+    private function numberWithToken(?\DateTimeInterface $since = null): WhatsAppNumber
+    {
+        return (new WhatsAppNumber())->setWebhookToken(self::TOKEN, $since ?? new \DateTime());
+    }
+
+    public function testNumberWithoutTokenStillAcceptsLegacyUrl(): void
+    {
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+
+        $this->assertSame(200, $this->processor->process('+5511999999999', $this->makePayload([])));
+    }
+
+    public function testTokenUrlForNumberWithoutTokenIsRefused(): void
+    {
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+
+        $this->assertSame(404, $this->processor->process('+5511999999999', $this->makePayload([]), self::TOKEN));
+    }
+
+    public function testCorrectTokenIsAccepted(): void
+    {
+        $log = $this->makeLog('sent');
+        $this->numberRepository->method('findByPhoneNumber')->willReturn($this->numberWithToken());
+        $this->logRepository->expects($this->once())->method('findByWamid')->with('wamid.abc')->willReturn(null);
+
+        $result = $this->processor->process('+5511999999999', $this->makePayload([$this->makeStatusEntry('wamid.abc', 'delivered')]), self::TOKEN);
+
+        $this->assertSame(200, $result);
+    }
+
+    public function testWrongTokenIsRefusedBeforeTouchingAnyLog(): void
+    {
+        $this->numberRepository->method('findByPhoneNumber')->willReturn($this->numberWithToken());
+        $this->logRepository->expects($this->never())->method('findByWamid');
+
+        $result = $this->processor->process('+5511999999999', $this->makePayload([$this->makeStatusEntry('wamid.abc', 'read')]), str_repeat('0', 48));
+
+        $this->assertSame(404, $result);
+    }
+
+    public function testLegacyUrlStillAcceptedWithinGracePeriod(): void
+    {
+        $this->numberRepository->method('findByPhoneNumber')->willReturn($this->numberWithToken(new \DateTime('-23 hours')));
+
+        $this->assertSame(200, $this->processor->process('+5511999999999', $this->makePayload([])));
+    }
+
+    public function testLegacyUrlRefusedAfterGracePeriod(): void
+    {
+        $this->numberRepository->method('findByPhoneNumber')->willReturn($this->numberWithToken(new \DateTime('-25 hours')));
+        $this->logRepository->expects($this->never())->method('findByWamid');
+
+        $result = $this->processor->process('+5511999999999', $this->makePayload([$this->makeStatusEntry('wamid.abc', 'read')]));
+
+        $this->assertSame(404, $result);
+    }
+
+    public function testBodyWithTooManyEventsIsRefused(): void
+    {
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->logRepository->expects($this->never())->method('findByWamid');
+
+        $statuses = array_fill(0, WebhookProcessor::MAX_EVENTS_PER_BODY + 1, $this->makeStatusEntry('wamid.x', 'read'));
+
+        $this->assertSame(413, $this->processor->process('+5511999999999', $this->makePayload($statuses)));
+    }
+
+    // =========================================================================
     // Transições válidas: delivered
     // =========================================================================
 

@@ -15,6 +15,7 @@ use Mautic\WebhookBundle\Model\WebhookModel;
 use MauticPlugin\DialogHSMBundle\DialogHSMEvents;
 use MauticPlugin\DialogHSMBundle\Entity\MessageLog;
 use MauticPlugin\DialogHSMBundle\Entity\MessageLogRepository;
+use MauticPlugin\DialogHSMBundle\Entity\WhatsAppNumber;
 use MauticPlugin\DialogHSMBundle\Entity\WhatsAppNumberRepository;
 use MauticPlugin\DialogHSMBundle\Event\WebhookMessageFailedEvent;
 use MauticPlugin\DialogHSMBundle\Exception\WebhookRetryLaterException;
@@ -24,6 +25,12 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 class WebhookProcessor
 {
     private const REPLIED_CACHE_TTL    = 86_400;
+
+    /** Depois de o número ganhar token, a URL antiga ainda vale por este tempo (reentregas já agendadas pela 360dialog). */
+    public const WEBHOOK_LEGACY_GRACE = 'PT24H';
+
+    /** Teto de eventos (status + mensagens) por corpo de webhook: a 360dialog manda poucos por vez. */
+    public const MAX_EVENTS_PER_BODY = 1000;
     private const REPLIED_CACHE_PREFIX = 'dialoghsm:replied:';
 
     private ?\Redis $redis = null;
@@ -48,13 +55,37 @@ class WebhookProcessor
     /**
      * @param array<mixed> $payload
      *
-     * @return int 200 em sucesso, 404 se o número não existir
+     * @param string|null $token segredo do número que vem na URL; null = URL antiga, sem token
+     *
+     * @return int 200 em sucesso, 404 se o número não existir ou o token não conferir, 413 com eventos demais
      */
-    public function process(string $phoneNumber, array $payload): int
+    public function process(string $phoneNumber, array $payload, ?string $token = null): int
     {
         $number = $this->numberRepository->findByPhoneNumber($phoneNumber);
         if (!$number) {
             return 404;
+        }
+
+        // Mesma resposta de número inexistente: quem tenta adivinhar o token não aprende nada.
+        if (!$this->isAuthorized($number, $token)) {
+            $this->logger->warning('DialogHSM: webhook recusado (token ausente ou inválido)', [
+                'phone'      => $phoneNumber,
+                'with_token' => null !== $token,
+            ]);
+
+            return 404;
+        }
+
+        $events = 0;
+        foreach ($payload['entry'] ?? [] as $entry) {
+            foreach ($entry['changes'] ?? [] as $change) {
+                $events += count($change['value']['statuses'] ?? []) + count($change['value']['messages'] ?? []);
+            }
+        }
+        if ($events > self::MAX_EVENTS_PER_BODY) {
+            $this->logger->warning('DialogHSM: webhook com eventos demais recusado', ['phone' => $phoneNumber, 'events' => $events]);
+
+            return 413;
         }
 
         foreach ($payload['entry'] ?? [] as $entry) {
@@ -69,6 +100,28 @@ class WebhookProcessor
         }
 
         return 200;
+    }
+
+    /**
+     * Número com token: só a URL com o token certo, ou a URL antiga dentro do prazo de transição.
+     * Número sem token (ainda não registrado de novo na 360dialog): a URL antiga, como antes.
+     */
+    private function isAuthorized(WhatsAppNumber $number, ?string $token): bool
+    {
+        $expected = $number->getWebhookToken();
+
+        if (null !== $token) {
+            return null !== $expected && hash_equals($expected, $token);
+        }
+
+        if (null === $expected) {
+            return true;
+        }
+
+        $since = $number->getWebhookTokenDate();
+
+        return null !== $since
+            && \DateTimeImmutable::createFromInterface($since)->add(new \DateInterval(self::WEBHOOK_LEGACY_GRACE)) > new \DateTimeImmutable();
     }
 
     /**

@@ -40,6 +40,17 @@ class TemplatePayloadTest extends TestCase
         ], $pairs);
     }
 
+    public function testButtonIndexAboveNineIsIgnored(): void
+    {
+        // Índice adulterado montaria arrays do tamanho do índice (auditoria 2026-12, item 15).
+        $pairs = self::pairs(TemplatePayload::toList('boas_vindas', 'es', json_encode([
+            'buttons' => ['9' => ['type' => 'url', 'value' => 'ok'], '100000000' => ['type' => 'url', 'value' => 'x']],
+        ])));
+
+        $this->assertSame(',,,,,,,,,url', $pairs['buttons']);
+        $this->assertSame(',,,,,,,,,ok', $pairs['buttons_vars']);
+    }
+
     public function testWithoutTemplateThereIsNothingToSend(): void
     {
         $this->assertSame([], TemplatePayload::toList('  ', 'pt_BR', '{"body":["x"]}'));
