@@ -141,6 +141,30 @@ class WebhookRegistrarTest extends TestCase
         $this->assertSame([], $this->registeredUrls);
     }
 
+    public function testUnpublishedNumberIsRefusedWithoutCallingThe360dialog(): void
+    {
+        $this->multiWebhook->expects($this->never())->method('check');
+        $this->em->expects($this->never())->method('flush');
+        $number = $this->number();
+        $number->setIsPublished(false);
+
+        $result = $this->registrar->register($number, 'https://x.com.br');
+
+        $this->assertFalse($result['success']);
+        $this->assertSame('unpublished', $result['action']);
+        $this->assertSame([], $this->registeredUrls);
+        $this->assertNull($number->getWebhookToken());
+    }
+
+    public function testUnpublishedNumberIsRefusedAlsoInDryRun(): void
+    {
+        $this->multiWebhook->expects($this->never())->method('check');
+        $number = $this->number();
+        $number->setIsPublished(false);
+
+        $this->assertSame('unpublished', $this->registrar->register($number, 'https://x.com.br', true)['action']);
+    }
+
     public function testMaskHidesToken(): void
     {
         $this->assertSame(

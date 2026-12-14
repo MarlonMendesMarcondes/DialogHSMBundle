@@ -35,6 +35,12 @@ class WebhookRegistrar
      */
     public function register(WhatsAppNumber $number, ?string $fallbackBase, bool $dryRun = false): array
     {
+        // Número despublicado pode ter o mesmo telefone de um número ativo de outra instância (número que mudou
+        // de instância): registrar daqui trocaria o token da URL que a outra instância recebe e ela recusaria os status.
+        if (!$number->getIsPublished()) {
+            return $this->result(false, 'unpublished', 'Número despublicado: publique o número antes de registrar o webhook.', '', []);
+        }
+
         $apiKey = $number->getApiKey() ?? '';
         $state  = $this->multiWebhookService->check($apiKey);
         if (isset($state['error'])) {

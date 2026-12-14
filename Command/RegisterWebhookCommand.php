@@ -61,6 +61,13 @@ class RegisterWebhookCommand extends Command
         $siteUrl = (string) $this->coreParameters->get('site_url');
         $failed  = 0;
         foreach ($numbers as $number) {
+            // Sem --number, despublicado é pulado sem contar como falha: o registrador recusaria e a rodada em várias
+            // instâncias pararia por um número que ninguém usa. Pedido por --number, a recusa aparece como falha.
+            if ([] === $ids && !$number->getIsPublished()) {
+                $io->writeln(sprintf('<comment>ignorado</comment> #%d %s (%s) despublicado', (int) $number->getId(), (string) $number->getName(), (string) $number->getPhoneNumber()));
+                continue;
+            }
+
             $result = $this->registrar->register($number, '' !== $siteUrl ? $siteUrl : null, $dryRun);
             $label  = sprintf('#%d %s (%s)', (int) $number->getId(), (string) $number->getName(), (string) $number->getPhoneNumber());
 
