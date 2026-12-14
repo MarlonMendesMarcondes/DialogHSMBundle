@@ -3,6 +3,7 @@
 Um bloco por dia, do mais novo para o mais antigo. Formato fixo: `## AAAA-MM-DD` e uma linha `- ` por mudança (a aba Atualizações da configuração do plugin lê este arquivo).
 
 ## 2026-12-14
+- Segurança: o envio do HSM não segue mais redirecionamento da URL da API (o redirecionamento levava a chave da 360dialog para um endereço que não passou pela checagem de endereço interno), e o envio e a checagem da mídia ignoram proxy configurado no servidor (com proxy, a proteção contra DNS rebinding deixava de valer)
 - Mensagem que some da fila do RabbitMQ antes de chegar ao envio não fica mais "Na fila" para sempre: quando a ação da campanha está parada há mais do que o prazo de campanha desativada + 4 dias, ela vira "Descartada" e deixa de segurar a opção "Desativar a campanha ao terminar o envio". Não vale com prazo 0 (esperar sempre), número pausado por falta de pagamento nem mensagem agendada em lote programado; se a mensagem reaparecer, não é enviada
 
 ## 2026-12-11

@@ -307,6 +307,9 @@ class DialogHSMApi
                 'http_errors'     => false,
                 'connect_timeout' => self::CONNECT_TIMEOUT_SECONDS,
                 'timeout'         => self::REQUEST_TIMEOUT_SECONDS,
+                // Redirecionamento levaria o pedido (com o header D360-API-KEY, que o Guzzle não
+                // remove ao trocar de host) para um destino que não passou pela validação SSRF.
+                'allow_redirects' => false,
             ];
 
             // Fixa o IP já resolvido e validado: mesmo que o DNS seja alterado entre a validação
@@ -316,6 +319,9 @@ class DialogHSMApi
                 $requestOptions['curl'] = [
                     \CURLOPT_RESOLVE => ["{$baseHost}:{$basePort}:{$resolvedIp}"],
                 ];
+                // Com HTTP(S)_PROXY no ambiente quem resolve o DNS é o proxy e o IP fixado acima
+                // deixa de valer.
+                $requestOptions['proxy'] = '';
             }
 
             $response = $this->httpClient->request('POST', $url, $requestOptions);

@@ -235,6 +235,9 @@ class MediaUrlChecker
                 'connect_timeout' => self::CONNECT_TIMEOUT_SECONDS,
                 'timeout'         => self::REQUEST_TIMEOUT_SECONDS,
                 'curl'            => [\CURLOPT_RESOLVE => [sprintf('%s:%d:%s', $target['host'], $target['port'], $target['ip'])]],
+                // Com HTTP(S)_PROXY no ambiente quem resolve o DNS é o proxy e o IP fixado acima
+                // deixa de valer.
+                'proxy'           => '',
             ];
 
             if ('GET' === $method) {
