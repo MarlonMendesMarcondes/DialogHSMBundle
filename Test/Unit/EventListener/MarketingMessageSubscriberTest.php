@@ -18,6 +18,7 @@ use MauticPlugin\DialogHSMBundle\EventListener\MarketingMessageSubscriber;
 use MauticPlugin\DialogHSMBundle\Message\SendWhatsAppMessage;
 use MauticPlugin\DialogHSMBundle\Model\WhatsAppMessageModel;
 use MauticPlugin\DialogHSMBundle\Service\LeadEventLogWriter;
+use MauticPlugin\DialogHSMBundle\Service\WhatsAppDncChecker;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -45,14 +46,24 @@ class MarketingMessageSubscriberTest extends TestCase
         $this->mockEventLogWriter = $this->createMock(LeadEventLogWriter::class);
     }
 
-    private function makeSubscriber(): MarketingMessageSubscriber
+    /**
+     * @param int[]|null $dncLeadIds null = sem checagem de DNC
+     */
+    private function makeSubscriber(?array $dncLeadIds = null): MarketingMessageSubscriber
     {
+        $dncChecker = null;
+        if (null !== $dncLeadIds) {
+            $dncChecker = $this->createMock(WhatsAppDncChecker::class);
+            $dncChecker->method('findDncLeadIds')->willReturn(array_fill_keys($dncLeadIds, true));
+        }
+
         return new MarketingMessageSubscriber(
             $this->mockModel,
             $this->mockBus,
             $this->mockEm,
             $this->mockLogger,
             $this->mockEventLogWriter,
+            dncChecker: $dncChecker,
         );
     }
 
@@ -682,5 +693,50 @@ class MarketingMessageSubscriberTest extends TestCase
         $pendingEvent->expects($this->once())->method('passWithError')->with($this->anything(), 'dialoghsm.campaign.error.missing_phone');
 
         $this->makeSubscriber()->onMarketingMessageSend($pendingEvent);
+    }
+
+    // -------------------------------------------------------------------------
+    // DNC no WhatsApp
+    // -------------------------------------------------------------------------
+
+    public function testOnMarketingMessageSendSkipsDncContact(): void
+    {
+        $this->mockModel->method('getEntity')->willReturn($this->makeWhatsAppMessage(['list' => []]));
+        $event = $this->buildPendingEvent(1, [5 => $this->makeLead()]);
+
+        $this->mockBus->expects($this->never())->method('dispatch');
+        $this->mockEm->expects($this->never())->method('persist');
+        $event->expects($this->never())->method('pass');
+        $event->expects($this->once())->method('passWithError')
+            ->with($this->anything(), 'dialoghsm.campaign.error.dnc');
+
+        $this->makeSubscriber(dncLeadIds: [1])->onMarketingMessageSend($event);
+    }
+
+    public function testOnMarketingMessageSendDispatchesWhenContactHasNoDnc(): void
+    {
+        $this->mockModel->method('getEntity')->willReturn($this->makeWhatsAppMessage(['list' => []]));
+        $event = $this->buildPendingEvent(1, [5 => $this->makeLead()]);
+
+        $this->mockBus->expects($this->once())->method('dispatch')
+            ->willReturnCallback(fn (object $m) => new Envelope($m));
+        $event->expects($this->once())->method('pass');
+        $event->expects($this->never())->method('passWithError');
+
+        $this->makeSubscriber(dncLeadIds: [])->onMarketingMessageSend($event);
+    }
+
+    public function testQueueBatchMarksDncContactFailedWithoutDispatch(): void
+    {
+        $this->mockModel->method('getEntity')->willReturn($this->makeWhatsAppMessage(['list' => []]));
+        $qm = $this->makeQueuedMessage($this->makeLead());
+
+        $this->mockBus->expects($this->never())->method('dispatch');
+        $this->mockEm->expects($this->never())->method('persist');
+        $qm->expects($this->once())->method('setProcessed');
+        $qm->expects($this->once())->method('setFailed');
+        $qm->expects($this->never())->method('setSuccess');
+
+        $this->makeSubscriber(dncLeadIds: [1])->onProcessMessageQueueBatch($this->makeBatchEvent(1, [$qm]));
     }
 }

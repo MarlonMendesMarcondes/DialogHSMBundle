@@ -122,13 +122,14 @@ class ConfigAuthTypeTest extends TestCase
         $this->assertStringContainsString('label-success', $fields['partner_api_key']['help']);
     }
 
-    public function testPartnerApiKeyAlwaysEmptyIsFalse(): void
+    public function testPartnerApiKeyIsNeverRenderedBackToTheBrowser(): void
     {
         $fields = $this->buildFormAndCaptureFields(['partner_api_key' => 'secret']);
 
-        // always_empty=false é o que faz o PasswordType exibir o valor atual
-        // (em vez de sempre renderizar em branco) — precisa disso pro badge fazer sentido.
-        $this->assertFalse($fields['partner_api_key']['always_empty']);
+        // A chave salva não volta no HTML; o badge diz se ela está configurada e o campo em
+        // branco mantém a atual (PRE_SUBMIT).
+        $this->assertTrue($fields['partner_api_key']['always_empty']);
+        $this->assertArrayNotHasKey('data', $fields['partner_api_key']);
     }
 
     // =========================================================================

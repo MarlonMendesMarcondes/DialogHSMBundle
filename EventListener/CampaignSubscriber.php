@@ -35,6 +35,7 @@ use MauticPlugin\DialogHSMBundle\Pacing\PacedSettings;
 use MauticPlugin\DialogHSMBundle\Service\LeadEventLogWriter;
 use MauticPlugin\DialogHSMBundle\Service\PaymentBlockPauseService;
 use MauticPlugin\DialogHSMBundle\Service\TemplatePayload;
+use MauticPlugin\DialogHSMBundle\Service\WhatsAppDncChecker;
 use MauticPlugin\DialogHSMBundle\Service\Variable\TemplateVariableResolver;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
@@ -126,6 +127,7 @@ class CampaignSubscriber implements EventSubscriberInterface
         private ?PaymentBlockPauseService $paymentPause = null,
         private ?TemplateVariableResolver $variableResolver = null,
         private ?PacedScheduler $pacedScheduler = null,
+        private ?WhatsAppDncChecker $dncChecker = null,
     ) {
     }
 
@@ -387,7 +389,9 @@ class CampaignSubscriber implements EventSubscriberInterface
 
             $log = $event->getPending()->get($logIdByLead[$item->leadId]);
             if (null !== $log) {
-                $event->passWithError($log, 'dialoghsm.campaign.error.send_failed');
+                // DNC marcado entre a montagem e o envio: o handler descartou.
+                $reason = true === ($results[$i]['dnc'] ?? false) ? 'dialoghsm.campaign.error.dnc' : 'dialoghsm.campaign.error.send_failed';
+                $event->passWithError($log, $reason);
             }
         }
     }
@@ -627,12 +631,21 @@ class CampaignSubscriber implements EventSubscriberInterface
 
         $this->assertPayloadConfig($config);
 
-        $baseUrl    = $this->resolveBaseUrl($whatsAppNumber, $integration);
         $sendDelay  = (int) ($config['send_delay'] ?? 0);
         $batchLimit = (int) ($config['batch_limit'] ?? 0);
 
         // 2. Montagem — nada é enviado até todos os contatos do lote estarem montados
         $messages = [];
+
+        // Uma consulta por lote: contatos com DNC no WhatsApp não recebem.
+        $dncLeadIds = [];
+        if (null !== $this->dncChecker) {
+            $leadIds = [];
+            foreach ($event->getContacts() as $contact) {
+                $leadIds[] = (int) $contact->getId();
+            }
+            $dncLeadIds = $this->dncChecker->findDncLeadIds($leadIds);
+        }
 
         foreach ($event->getContacts() as $logId => $contact) {
             // Re-execução: já existe envio desta execução — decide com base no status real
@@ -660,6 +673,27 @@ class CampaignSubscriber implements EventSubscriberInterface
                 ));
             }
 
+            // DNC: erro do contato, não da configuração — passWithError não reagenda nem conta no
+            // limite de 10% que desativa a campanha. Fica registrado como descartado.
+            if (isset($dncLeadIds[(int) $contact->getId()])) {
+                $this->persistFailureLog(
+                    $contact->getId(),
+                    $phone ?: 'unknown',
+                    $templateName,
+                    $whatsAppNumber->getName() ?? '',
+                    WhatsAppDncChecker::DISCARD_REASON,
+                    $campaignId,
+                    $campaignEventId,
+                    MessageLog::STATUS_DLQ,
+                );
+                $event->passWithError(
+                    $event->getPending()->get($logId),
+                    'dialoghsm.campaign.error.dnc'
+                );
+                $decided[$logId] = true;
+                continue;
+            }
+
             if (!$this->isValidE164($phone)) {
                 $this->persistFailureLog(
                     $contact->getId(),
@@ -681,14 +715,16 @@ class CampaignSubscriber implements EventSubscriberInterface
             $messages[$logId] = new SendWhatsAppMessage(
                 leadId:             $contact->getId(),
                 phone:              $phone,
-                apiKey:             $apiKey,
-                baseUrl:            $baseUrl,
+                // Sem a chave: o handler lê a chave e o baseUrl do número na hora do envio.
+                apiKey:             '',
+                baseUrl:            '',
                 payloadData:        $payloadData,
                 templateName:       $templateName,
                 whatsAppNumberName: $whatsAppNumber->getName() ?? '',
                 campaignId:         $campaignId,
                 campaignEventId:    $campaignEventId,
                 legacy:             $legacy,
+                whatsAppNumberId:   (int) $whatsAppNumber->getId(),
             );
         }
 
@@ -979,6 +1015,7 @@ class CampaignSubscriber implements EventSubscriberInterface
         string $errorMessage,
         ?int $campaignId,
         ?int $campaignEventId,
+        string $status = MessageLog::STATUS_FAILED,
     ): void {
         try {
             $log = new MessageLog();
@@ -989,7 +1026,7 @@ class CampaignSubscriber implements EventSubscriberInterface
             $log->setTemplateName($templateName);
             $log->setPhoneNumber($phone);
             $log->setWamid(null);
-            $log->setStatus(MessageLog::STATUS_FAILED);
+            $log->setStatus($status);
             $log->setHttpStatusCode(null);
             $log->setApiResponse(null);
             $log->setErrorMessage(mb_substr($errorMessage, 0, 500));
@@ -999,7 +1036,7 @@ class CampaignSubscriber implements EventSubscriberInterface
             $this->entityManager->flush();
 
             try {
-                $this->leadEventLogWriter->write($log, MessageLog::STATUS_FAILED, $log->getDateSent() ?? new \DateTime());
+                $this->leadEventLogWriter->write($log, $status, $log->getDateSent() ?? new \DateTime());
             } catch (\Throwable) {}
         } catch (\Throwable $e) {
             $this->logger->warning('DialogHSM: Falha ao registrar log de erro de campanha', [
@@ -1194,18 +1231,5 @@ class CampaignSubscriber implements EventSubscriberInterface
     private function isRedisTransport(string $dsn): bool
     {
         return str_starts_with($dsn, 'redis://') || str_starts_with($dsn, 'rediss://');
-    }
-
-    private function resolveBaseUrl(WhatsAppNumber $number, object $integration): string
-    {
-        $numberUrl = $number->getBaseUrl();
-        if (!empty($numberUrl)) {
-            return rtrim($numberUrl, '/');
-        }
-
-        $apiKeys   = $integration->getIntegrationConfiguration()->getApiKeys() ?? [];
-        $pluginUrl = $apiKeys['base_url'] ?? '';
-
-        return !empty($pluginUrl) ? rtrim($pluginUrl, '/') : 'https://waba-v2.360dialog.io/messages';
     }
 }

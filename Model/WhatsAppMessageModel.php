@@ -136,9 +136,6 @@ class WhatsAppMessageModel extends FormModel implements AjaxLookupModelInterface
             return [0, 0];
         }
 
-        $apiKey    = $number->getApiKey();
-        $numberUrl = $number->getBaseUrl();
-        $baseUrl   = !empty($numberUrl) ? rtrim($numberUrl, '/') : 'https://waba-v2.360dialog.io/messages';
         $sent      = 0;
         $failed    = 0;
         // Parâmetros do mautic:broadcasts:send (--limit, --batch, --min-id/--max-id, threads),
@@ -201,8 +198,9 @@ class WhatsAppMessageModel extends FormModel implements AjaxLookupModelInterface
                 $items[] = new SendWhatsAppMessage(
                     leadId:             $leadId,
                     phone:              $phone,
-                    apiKey:             $apiKey,
-                    baseUrl:            $baseUrl,
+                    // Sem a chave: o handler lê a chave e o baseUrl do número na hora do envio.
+                    apiKey:             '',
+                    baseUrl:            '',
                     payloadData:        $payloadData,
                     templateName:       $templateName,
                     whatsAppNumberName: $number->getName() ?? '',
@@ -210,6 +208,7 @@ class WhatsAppMessageModel extends FormModel implements AjaxLookupModelInterface
                     isBatch:            true,
                     // Mensagem WhatsApp usa as proteções novas (pré-validação e pausa).
                     legacy:             false,
+                    whatsAppNumberId:   (int) $number->getId(),
                 );
 
                 ++$sent;

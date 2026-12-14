@@ -19,6 +19,7 @@ use MauticPlugin\DialogHSMBundle\Service\LeadEventLogWriter;
 use MauticPlugin\DialogHSMBundle\Service\BalanceAlertService;
 use MauticPlugin\DialogHSMBundle\Service\PartnerConfigProvider;
 use MauticPlugin\DialogHSMBundle\Service\PaymentBlockPauseService;
+use MauticPlugin\DialogHSMBundle\Service\WhatsAppDncChecker;
 use MauticPlugin\DialogHSMBundle\Service\Variable\TemplateVariableResolver;
 use Psr\Log\NullLogger;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
@@ -63,7 +64,7 @@ class CampaignSubscriberActionTest extends TestCase
         $this->subscriber = $this->makeSubscriber();
     }
 
-    private function makeSubscriber(string $directTransportDsn = 'null://null', ?PaymentBlockPauseService $paymentPause = null): CampaignSubscriber
+    private function makeSubscriber(string $directTransportDsn = 'null://null', ?PaymentBlockPauseService $paymentPause = null, ?WhatsAppDncChecker $dncChecker = null): CampaignSubscriber
     {
         return new CampaignSubscriber(
             $this->mockIntegrationsHelper,
@@ -77,7 +78,19 @@ class CampaignSubscriberActionTest extends TestCase
             $this->createMock(LeadEventLogWriter::class),
             $directTransportDsn,
             $paymentPause,
+            dncChecker: $dncChecker,
         );
+    }
+
+    /**
+     * @param int[] $dncLeadIds
+     */
+    private function dncCheckerFor(array $dncLeadIds): WhatsAppDncChecker&MockObject
+    {
+        $checker = $this->createMock(WhatsAppDncChecker::class);
+        $checker->method('findDncLeadIds')->willReturn(array_fill_keys($dncLeadIds, true));
+
+        return $checker;
     }
 
     // -------------------------------------------------------------------------
@@ -119,6 +132,7 @@ class CampaignSubscriberActionTest extends TestCase
         ?string $batchQueueName = 'whatsapp_batch',
     ): WhatsAppNumber&MockObject {
         $mock = $this->createMock(WhatsAppNumber::class);
+        $mock->method('getId')->willReturn(7);
         $mock->method('getApiKey')->willReturn($apiKey);
         $mock->method('getBaseUrl')->willReturn($baseUrl);
         $mock->method('getIsPublished')->willReturn(true);
@@ -341,7 +355,9 @@ class CampaignSubscriberActionTest extends TestCase
         $this->assertSame('+5511999999991', $capturedBatch->items[0]->phone);
         $this->assertSame('+5511999999992', $capturedBatch->items[1]->phone);
         $this->assertSame('+5511999999993', $capturedBatch->items[2]->phone);
-        $this->assertSame('VALID_API_KEY_12345', $capturedBatch->items[0]->apiKey);
+        // A chave não vai na mensagem: o handler lê do número pelo id
+        $this->assertSame('', $capturedBatch->items[0]->apiKey);
+        $this->assertSame(7, $capturedBatch->items[0]->whatsAppNumberId);
     }
 
     public function testDirectSendDoesNotCallBatchHandlerWhenAllContactsAreInvalid(): void
@@ -708,8 +724,11 @@ class CampaignSubscriberActionTest extends TestCase
 
         $this->assertInstanceOf(SendWhatsAppMessage::class, $capturedMessage);
         $this->assertEquals('+5511888888888', $capturedMessage->phone);
-        $this->assertEquals('VALID_API_KEY_12345', $capturedMessage->apiKey);
-        $this->assertEquals('https://api.360dialog.com/v1/messages', $capturedMessage->baseUrl);
+        // Chave e baseUrl não vão para o broker: o handler lê do número pelo id
+        $this->assertSame('', $capturedMessage->apiKey);
+        $this->assertSame('', $capturedMessage->baseUrl);
+        $this->assertSame(7, $capturedMessage->whatsAppNumberId);
+        $this->assertStringNotContainsString('VALID_API_KEY_12345', serialize($capturedMessage));
         $this->assertEquals(5, $capturedMessage->leadId);
         $this->assertEquals('template_queue', $capturedMessage->payloadData['content'] ?? null);
     }
@@ -1019,8 +1038,9 @@ class CampaignSubscriberActionTest extends TestCase
         $item = $capturedBatch->items[0];
         $this->assertInstanceOf(SendWhatsAppMessage::class, $item);
         $this->assertEquals('+5511888888888', $item->phone);
-        $this->assertEquals('VALID_API_KEY_12345', $item->apiKey);
-        $this->assertEquals('https://api.360dialog.com/v1/messages', $item->baseUrl);
+        $this->assertSame('', $item->apiKey);
+        $this->assertSame('', $item->baseUrl);
+        $this->assertSame(7, $item->whatsAppNumberId);
         $this->assertEquals(5, $item->leadId);
     }
 
@@ -1133,58 +1153,6 @@ class CampaignSubscriberActionTest extends TestCase
         $event->expects($this->exactly(1))->method('pass');
 
         $this->subscriber->onCampaignTriggerAction($event);
-    }
-
-    // -------------------------------------------------------------------------
-    // Testes: resolveBaseUrl — fallback para plugin config e default
-    // -------------------------------------------------------------------------
-
-    public function testBaseUrlFallsBackToPluginConfigWhenNumberHasNoBaseUrl(): void
-    {
-        $this->enableIntegration(baseUrl: 'https://custom.plugin.url/messages');
-
-        $number = $this->buildWhatsAppNumber('VALID_API_KEY_12345', '');
-        $this->mockNumberModel->method('getEntity')->willReturn($number);
-
-        $contact = $this->buildContact('+5511999999999', 1);
-        $event   = $this->buildPendingEvent('dialoghsm.send_whatsapp', [1 => $contact]);
-
-        $capturedBatch = null;
-        $this->mockDirectBatchHandler
-            ->method('__invoke')
-            ->willReturnCallback(function (SendWhatsAppDirectBatchMessage $batch) use (&$capturedBatch): void {
-                $capturedBatch = $batch;
-            });
-
-        // Mensagem entregue à fila/envio direto: o contato é decidido na hora
-        $event->expects($this->exactly(1))->method('pass');
-        $this->subscriber->onCampaignTriggerAction($event);
-
-        $this->assertEquals('https://custom.plugin.url/messages', $capturedBatch->items[0]->baseUrl);
-    }
-
-    public function testBaseUrlFallsBackToHardcodedDefaultWhenBothNumberAndPluginConfigAreEmpty(): void
-    {
-        $this->enableIntegration(baseUrl: '');
-
-        $number = $this->buildWhatsAppNumber('VALID_API_KEY_12345', '');
-        $this->mockNumberModel->method('getEntity')->willReturn($number);
-
-        $contact = $this->buildContact('+5511999999999', 1);
-        $event   = $this->buildPendingEvent('dialoghsm.send_whatsapp', [1 => $contact]);
-
-        $capturedBatch = null;
-        $this->mockDirectBatchHandler
-            ->method('__invoke')
-            ->willReturnCallback(function (SendWhatsAppDirectBatchMessage $batch) use (&$capturedBatch): void {
-                $capturedBatch = $batch;
-            });
-
-        // Mensagem entregue à fila/envio direto: o contato é decidido na hora
-        $event->expects($this->exactly(1))->method('pass');
-        $this->subscriber->onCampaignTriggerAction($event);
-
-        $this->assertEquals('https://waba-v2.360dialog.io/messages', $capturedBatch->items[0]->baseUrl);
     }
 
     // -------------------------------------------------------------------------
@@ -2774,5 +2742,81 @@ class CampaignSubscriberActionTest extends TestCase
 
         $this->assertSame('+5544988887777', $capturedMessage->phone);
         $this->assertSame(10, $capturedMessage->leadId);
+    }
+
+    // -------------------------------------------------------------------------
+    // Testes: DNC no WhatsApp
+    // -------------------------------------------------------------------------
+
+    public function testDirectSendSkipsDncContactWithPassWithErrorAndDiscardLog(): void
+    {
+        $this->enableIntegration();
+        $this->mockNumberModel->method('getEntity')->willReturn($this->buildWhatsAppNumber());
+        $subscriber = $this->makeSubscriber(dncChecker: $this->dncCheckerFor([2]));
+
+        $event = $this->buildPendingEvent('dialoghsm.send_whatsapp', $this->twoValidContacts());
+
+        $capturedBatch = null;
+        $this->mockDirectBatchHandler->expects($this->once())->method('__invoke')
+            ->willReturnCallback(function (SendWhatsAppDirectBatchMessage $batch) use (&$capturedBatch): array {
+                $capturedBatch = $batch;
+
+                return [['success' => true]];
+            });
+
+        $persisted = [];
+        $this->mockEntityManager->method('persist')->willReturnCallback(function (object $entity) use (&$persisted): void {
+            $persisted[] = $entity;
+        });
+
+        $event->expects($this->once())->method('pass');
+        $event->expects($this->once())->method('passWithError')
+            ->with($this->anything(), 'dialoghsm.campaign.error.dnc');
+        $event->expects($this->never())->method('fail');
+
+        $subscriber->onCampaignTriggerAction($event);
+
+        $this->assertCount(1, $capturedBatch->items);
+        $this->assertSame(1, $capturedBatch->items[0]->leadId);
+
+        $this->assertCount(1, $persisted);
+        $this->assertInstanceOf(MessageLog::class, $persisted[0]);
+        $this->assertSame(2, $persisted[0]->getLeadId());
+        $this->assertSame(MessageLog::STATUS_DLQ, $persisted[0]->getStatus());
+        $this->assertSame(WhatsAppDncChecker::DISCARD_REASON, $persisted[0]->getErrorMessage());
+    }
+
+    public function testQueueSendDoesNotDispatchDncContact(): void
+    {
+        $this->enableIntegration();
+        $this->mockNumberModel->method('getEntity')->willReturn($this->buildWhatsAppNumber());
+        $subscriber = $this->makeSubscriber(dncChecker: $this->dncCheckerFor([1, 2]));
+
+        $event = $this->buildPendingEvent('dialoghsm.send_whatsapp_queue', $this->twoValidContacts());
+
+        $this->mockBus->expects($this->never())->method('dispatch');
+        $event->expects($this->never())->method('pass');
+        $event->expects($this->exactly(2))->method('passWithError')
+            ->with($this->anything(), 'dialoghsm.campaign.error.dnc');
+
+        $subscriber->onCampaignTriggerActionQueue($event);
+    }
+
+    public function testInlineDiscardByHandlerForDncUsesDncReason(): void
+    {
+        // DNC marcado entre a montagem e o envio: o handler descarta e devolve dnc=true.
+        $this->enableIntegration();
+        $this->mockNumberModel->method('getEntity')->willReturn($this->buildWhatsAppNumber());
+        $subscriber = $this->makeSubscriber(dncChecker: $this->dncCheckerFor([]));
+
+        $event = $this->buildPendingEvent('dialoghsm.send_whatsapp', [1 => $this->buildContact('+5511999999999', 1)]);
+
+        $this->mockDirectBatchHandler->method('__invoke')
+            ->willReturn([['success' => false, 'discarded' => true, 'dnc' => true]]);
+
+        $event->expects($this->once())->method('passWithError')
+            ->with($this->anything(), 'dialoghsm.campaign.error.dnc');
+
+        $subscriber->onCampaignTriggerAction($event);
     }
 }

@@ -10,6 +10,7 @@ use Mautic\LeadBundle\Model\LeadModel;
 use MauticPlugin\DialogHSMBundle\Api\DialogHSMApi;
 use MauticPlugin\DialogHSMBundle\Entity\MessageLog;
 use MauticPlugin\DialogHSMBundle\Entity\MessageLogRepository;
+use MauticPlugin\DialogHSMBundle\Entity\WhatsAppNumber;
 use MauticPlugin\DialogHSMBundle\Entity\WhatsAppNumberRepository;
 use MauticPlugin\DialogHSMBundle\Exception\TransientApiException;
 use MauticPlugin\DialogHSMBundle\Integration\DialogHSMIntegration;
@@ -17,8 +18,10 @@ use MauticPlugin\DialogHSMBundle\Message\SendWhatsAppMessage;
 use MauticPlugin\DialogHSMBundle\Service\BulkRateLimiter;
 use MauticPlugin\DialogHSMBundle\Service\CampaignActivityChecker;
 use MauticPlugin\DialogHSMBundle\Service\LeadEventLogWriter;
+use MauticPlugin\DialogHSMBundle\Service\PartnerConfigProvider;
 use MauticPlugin\DialogHSMBundle\Service\PaymentBlockPauseService;
 use MauticPlugin\DialogHSMBundle\Service\RedisContactCache;
+use MauticPlugin\DialogHSMBundle\Service\WhatsAppDncChecker;
 use MauticPlugin\DialogHSMBundle\Service\WorkerQueueContext;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
@@ -79,6 +82,8 @@ class SendWhatsAppMessageHandler
         private WorkerQueueContext $queueContext,
         private MessageBusInterface $bus,
         private ?PaymentBlockPauseService $paymentPause = null,
+        private ?WhatsAppDncChecker $dncChecker = null,
+        private ?PartnerConfigProvider $partnerConfig = null,
     ) {
     }
 
@@ -97,7 +102,7 @@ class SendWhatsAppMessageHandler
      * enviada nem registrada. Consumo da fila: ela já voltou para a fila com atraso. Lote
      * (skipRetry): quem chamou decide (SendWhatsAppDirectBatchMessageHandler).
      *
-     * @return array{success: bool, response: array|null, error: string|null, http_status: int|null, retryable: bool, paused?: bool, payment_blocked?: bool, invalid?: bool}
+     * @return array{success: bool, response: array|null, error: string|null, http_status: int|null, retryable: bool, paused?: bool, payment_blocked?: bool, invalid?: bool, discarded?: bool, dnc?: bool}
      *
      * @throws TransientApiException quando o erro é transitório (rede, rate limit, 5xx) e $skipRetry=false,
      *                               para que o Symfony Messenger aplique a retry strategy configurada.
@@ -145,6 +150,30 @@ class SendWhatsAppMessageHandler
             ]);
 
             return ['success' => false, 'cancelled' => true, 'response' => null, 'error' => 'Envio cancelado', 'http_status' => null, 'retryable' => false];
+        }
+
+        // Contato com DNC no WhatsApp: descarta. Os pontos de entrada já filtram, mas o DNC pode
+        // ter sido marcado depois que a mensagem entrou na fila (ou no lote programado). Vale
+        // para todo caminho — fila, lote direto, inline e lotes programados passam por aqui.
+        if (null !== $this->dncChecker && $this->dncChecker->isDnc($message->leadId)) {
+            $result = ['success' => false, 'response' => null, 'error' => WhatsAppDncChecker::DISCARD_REASON, 'http_status' => null, 'wamid' => null, 'retryable' => false, 'discarded' => true, 'dnc' => true];
+
+            $this->logger->info('DialogHSM: envio descartado — contato com DNC no WhatsApp', [
+                'lead_id'           => $message->leadId,
+                'campaign_id'       => $message->campaignId,
+                'campaign_event_id' => $message->campaignEventId,
+            ]);
+
+            try {
+                $this->logMessage($message->leadId, $message->templateName, $message->phone, $message->whatsAppNumberName, $result, $message->campaignId, $message->campaignEventId, $message->queueLogId, $skipHousekeeping);
+            } catch (\Throwable $e) {
+                $this->logger->warning('DialogHSM: Falha ao registrar log da mensagem', [
+                    'lead_id' => $message->leadId,
+                    'error'   => $e->getMessage(),
+                ]);
+            }
+
+            return $result;
         }
 
         // Campanha desativada (ou fora do período) com a mensagem já na fila: não envia e devolve
@@ -198,8 +227,10 @@ class SendWhatsAppMessageHandler
         // workers de fila já em execução (dialog:consume) que não sabem que o número foi
         // desativado depois de iniciados.
         $number = null;
-        if ('' !== $message->whatsAppNumberName) {
-            $number = $this->whatsAppNumberRepository->findOneBy(['name' => $message->whatsAppNumberName]);
+        if (null !== $message->whatsAppNumberId || '' !== $message->whatsAppNumberName) {
+            $number = null !== $message->whatsAppNumberId
+                ? $this->whatsAppNumberRepository->find($message->whatsAppNumberId)
+                : $this->whatsAppNumberRepository->findOneBy(['name' => $message->whatsAppNumberName]);
 
             if (null === $number || !$number->getIsPublished()) {
                 $this->logger->info('DialogHSM: número desativado — envio ignorado', [
@@ -222,12 +253,37 @@ class SendWhatsAppMessageHandler
             }
         }
 
+        // Mensagem com o id do número não traz a chave: lê a chave e o baseUrl atuais do número.
+        // Sem o id (mensagem antiga na fila, chamada direta), valem os da própria mensagem.
+        $apiKey  = $message->apiKey;
+        $baseUrl = $message->baseUrl;
+
+        if (null !== $message->whatsAppNumberId && null !== $number) {
+            $apiKey  = (string) $number->getApiKey();
+            $baseUrl = $this->resolveBaseUrl($number);
+
+            if ('' === $apiKey) {
+                $result = ['success' => false, 'response' => null, 'error' => 'Número WhatsApp sem chave de API', 'http_status' => null, 'wamid' => null, 'retryable' => false];
+
+                try {
+                    $this->logMessage($message->leadId, $message->templateName, $message->phone, $message->whatsAppNumberName, $result, $message->campaignId, $message->campaignEventId, $message->queueLogId, $skipHousekeeping);
+                } catch (\Throwable $e) {
+                    $this->logger->warning('DialogHSM: Falha ao registrar log da mensagem', [
+                        'lead_id' => $message->leadId,
+                        'error'   => $e->getMessage(),
+                    ]);
+                }
+
+                return $result;
+            }
+        }
+
         // Número pausado por falta de pagamento: não chama a API (seria mais um 403) e a
         // mensagem não vira falha — volta para a fila até o próximo envio de teste.
         // Ações legadas seguem o comportamento anterior: sem pausa e sem pré-validação.
         $safeguards = !$message->legacy;
 
-        if ($safeguards && null !== $this->paymentPause && $this->paymentPause->isPaused($message->apiKey)) {
+        if ($safeguards && null !== $this->paymentPause && $this->paymentPause->isPaused($apiKey)) {
             return $this->holdForPaymentBlock($message, $skipRetry);
         }
 
@@ -247,8 +303,8 @@ class SendWhatsAppMessageHandler
         }
 
         $result = $this->api->sendMessage(
-            $message->apiKey,
-            $message->baseUrl,
+            $apiKey,
+            $baseUrl,
             $message->phone,
             $payloadData,
             $safeguards
@@ -256,13 +312,13 @@ class SendWhatsAppMessageHandler
 
         if ($safeguards && null !== $this->paymentPause && !$result['success'] && $this->paymentPause->isEnabled()
             && PaymentBlockPauseService::isPaymentBlock($result)) {
-            $this->paymentPause->pause($message->apiKey, $number, (string) ($result['error'] ?? ''));
+            $this->paymentPause->pause($apiKey, $number, (string) ($result['error'] ?? ''));
 
             return $this->holdForPaymentBlock($message, $skipRetry);
         }
 
         if ($safeguards && $result['success']) {
-            $this->paymentPause?->noteSuccess($message->apiKey, $number);
+            $this->paymentPause?->noteSuccess($apiKey, $number);
         }
 
         if ($result['invalid'] ?? false) {
@@ -412,6 +468,20 @@ class SendWhatsAppMessageHandler
     }
 
     /**
+     * baseUrl do número; vazio, o da configuração do plugin; sem configuração, o padrão da 360dialog.
+     */
+    private function resolveBaseUrl(WhatsAppNumber $number): string
+    {
+        $numberUrl = (string) $number->getBaseUrl();
+
+        if ('' !== $numberUrl) {
+            return rtrim($numberUrl, '/');
+        }
+
+        return null !== $this->partnerConfig ? $this->partnerConfig->getDefaultBaseUrl() : PartnerConfigProvider::DEFAULT_BASE_URL;
+    }
+
+    /**
      * Log 'queued' gravado no dispatch: CampaignSubscriber usa UUID (no wamid); Marketing
      * Messages e broadcast usam o id numérico do log.
      */
@@ -443,8 +513,8 @@ class SendWhatsAppMessageHandler
         // pending_webhook = 360dialog aceitou (HTTP 200); a Meta ainda não confirmou.
         // failed aqui = erro de API (HTTP 4xx/5xx); rejeição da Meta vem via webhook.
         // invalid = barrada na pré-validação; a API nem foi chamada.
-        // dlq ("Descartada") = o plugin decidiu não enviar (campanha desativada além do prazo ou
-        // removida); a API nem foi chamada, então não é falha de envio.
+        // dlq ("Descartada") = o plugin decidiu não enviar (campanha desativada além do prazo,
+        // campanha removida ou contato com DNC); a API nem foi chamada, então não é falha de envio.
         $status = match (true) {
             $result['success'] => MessageLog::STATUS_PENDING_WEBHOOK,
             $invalid           => MessageLog::STATUS_INVALID,

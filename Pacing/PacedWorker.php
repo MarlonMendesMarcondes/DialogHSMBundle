@@ -207,7 +207,7 @@ class PacedWorker
                 $discard = true;
             }
 
-            $message = PacedScheduler::fromPayload($payload, $apiKey);
+            $message = PacedScheduler::fromPayload($payload, (int) $row['whatsapp_number_id']);
 
             // O descarte não chama a API: sai na hora, sem gastar o ritmo do lote
             if (!$discard) {

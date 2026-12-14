@@ -92,4 +92,30 @@ class WhatsAppMessageRepositoryTest extends DatabaseTestCase
 
         $this->assertSame([$notSent], array_map(static fn (array $row): int => (int) $row['id'], $pending));
     }
+
+    private function addDnc(int $leadId, string $channel, int $reason): void
+    {
+        $this->connection->insert('lead_donotcontact', [
+            'lead_id' => $leadId, 'date_added' => $this->utcNow(), 'reason' => $reason,
+            'channel' => $channel, 'channel_id' => null, 'comments' => 'teste',
+        ]);
+    }
+
+    public function testContactWithWhatsAppDncIsNotPending(): void
+    {
+        $dnc        = $this->createLead('+5511900000305');
+        $emailDnc   = $this->createLead('+5511900000306');
+        $contactable = $this->createLead('+5511900000307');
+        $free       = $this->createLead('+5511900000308');
+        $messageId  = $this->createBroadcast($this->createSegment($dnc, $emailDnc, $contactable, $free));
+
+        $this->addDnc($dnc, 'whatsapp', 3);
+        // DNC de outro canal não bloqueia o WhatsApp; motivo 0 (IS_CONTACTABLE) também não.
+        $this->addDnc($emailDnc, 'email', 1);
+        $this->addDnc($contactable, 'whatsapp', 0);
+
+        $pending = $this->repository->getPendingContacts($messageId);
+
+        $this->assertSame([$emailDnc, $contactable, $free], array_map(static fn (array $row): int => (int) $row['id'], $pending));
+    }
 }

@@ -7,6 +7,7 @@ namespace MauticPlugin\DialogHSMBundle\Entity;
 use Doctrine\ORM\Query;
 use Doctrine\ORM\Tools\Pagination\Paginator;
 use Mautic\CoreBundle\Entity\CommonRepository;
+use MauticPlugin\DialogHSMBundle\Service\WhatsAppDncChecker;
 
 /**
  * @extends CommonRepository<WhatsAppMessage>
@@ -101,6 +102,20 @@ class WhatsAppMessageRepository extends CommonRepository
             );
 
         $q->andWhere(sprintf('NOT EXISTS (%s)', $sentQb->getSQL()));
+
+        // Contato com DNC no WhatsApp não recebe. Motivo 0 (IS_CONTACTABLE) não bloqueia.
+        $dncQb = $this->getEntityManager()->getConnection()->createQueryBuilder();
+        $dncQb->select('null')
+            ->from(MAUTIC_TABLE_PREFIX.'lead_donotcontact', 'dnc')
+            ->where(
+                $dncQb->expr()->and(
+                    $dncQb->expr()->eq('dnc.lead_id', 'l.id'),
+                    $dncQb->expr()->eq('dnc.channel', $q->createNamedParameter(WhatsAppDncChecker::CHANNEL)),
+                    $dncQb->expr()->neq('dnc.reason', 0)
+                )
+            );
+
+        $q->andWhere(sprintf('NOT EXISTS (%s)', $dncQb->getSQL()));
 
         if ($batchMinId > 0) {
             $q->andWhere($q->expr()->gte('l.id', ':batchMinId'))
