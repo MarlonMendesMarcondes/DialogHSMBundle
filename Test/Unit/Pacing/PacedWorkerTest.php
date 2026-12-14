@@ -126,13 +126,14 @@ class PacedWorkerTest extends TestCase
         return $this->worker()->tick('token', time() + 60);
     }
 
-    public function testSendsDueMessageThroughTheHandlerWithTheNumberApiKey(): void
+    public function testSendsDueMessageThroughTheHandlerWithTheNumberId(): void
     {
         $this->queue->method('claimDue')->willReturn([$this->row()]);
         $this->rateLimiter->expects($this->once())->method('throttlePaced')->with('Numero Teste', 60);
         $this->handler->expects($this->once())->method('__invoke')
             ->with(
-                $this->callback(static fn (SendWhatsAppMessage $m): bool => 'api-key-real' === $m->apiKey
+                // Chave e baseUrl ficam fora: o handler lê os dois do número pelo id
+                $this->callback(static fn (SendWhatsAppMessage $m): bool => '' === $m->apiKey && '' === $m->baseUrl && 5 === $m->whatsAppNumberId
                     && 'uuid-1' === $m->queueLogId && 42 === $m->leadId && false === $m->legacy && false === $m->isBatch
                     && ['content' => 'template_x', 'params' => ['a']] === $m->payloadData),
                 false,
@@ -151,6 +152,7 @@ class PacedWorkerTest extends TestCase
         $payload = json_decode($this->row()['payload'], true);
 
         $this->assertArrayNotHasKey('apiKey', $payload);
+        $this->assertArrayNotHasKey('baseUrl', $payload);
         $this->assertStringNotContainsString('nunca-gravada', $this->row()['payload']);
     }
 
@@ -352,5 +354,16 @@ class PacedWorkerTest extends TestCase
         $this->queue->method('hasPending')->willThrowException(new RuntimeException("Table doesn't exist"));
 
         $this->assertFalse($this->worker()->shouldRun());
+    }
+
+    public function testOldScheduledRowWithBaseUrlIgnoresIt(): void
+    {
+        // Linha agendada antes desta versão: o baseUrl antigo não vale mais
+        $this->queue->method('claimDue')->willReturn([$this->row(payloadExtra: ['baseUrl' => 'https://antigo.example/messages'])]);
+        $this->handler->expects($this->once())->method('__invoke')
+            ->with($this->callback(static fn (SendWhatsAppMessage $m): bool => '' === $m->baseUrl && 5 === $m->whatsAppNumberId), false, true, false)
+            ->willReturn(['success' => true]);
+
+        $this->tick();
     }
 }

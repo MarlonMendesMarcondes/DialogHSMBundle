@@ -43,7 +43,8 @@ class PacedScheduler
     }
 
     /**
-     * A mensagem sem a chave de API: ela é lida do número na hora do envio.
+     * A mensagem sem a chave de API e sem o baseUrl: os dois são lidos do número na hora do
+     * envio (trocar a chave ou o baseUrl vale também para o que já está agendado).
      *
      * @return array<string, mixed>
      */
@@ -52,7 +53,6 @@ class PacedScheduler
         return [
             'leadId'             => $message->leadId,
             'phone'              => $message->phone,
-            'baseUrl'            => $message->baseUrl,
             'payloadData'        => $message->payloadData,
             'templateName'       => $message->templateName,
             'whatsAppNumberName' => $message->whatsAppNumberName,
@@ -64,15 +64,18 @@ class PacedScheduler
     }
 
     /**
+     * Linha agendada antes desta versão ainda traz baseUrl no payload: é ignorado, vale o atual
+     * do número.
+     *
      * @param array<string, mixed> $payload
      */
-    public static function fromPayload(array $payload, string $apiKey): SendWhatsAppMessage
+    public static function fromPayload(array $payload, int $whatsAppNumberId): SendWhatsAppMessage
     {
         return new SendWhatsAppMessage(
             leadId:             (int) $payload['leadId'],
             phone:              (string) $payload['phone'],
-            apiKey:             $apiKey,
-            baseUrl:            (string) $payload['baseUrl'],
+            apiKey:             '',
+            baseUrl:            '',
             payloadData:        (array) $payload['payloadData'],
             templateName:       (string) $payload['templateName'],
             whatsAppNumberName: (string) ($payload['whatsAppNumberName'] ?? ''),
@@ -81,6 +84,7 @@ class PacedScheduler
             queueLogId:         isset($payload['queueLogId']) ? (string) $payload['queueLogId'] : null,
             legacy:             (bool) ($payload['legacy'] ?? false),
             inactiveCampaignSince: isset($payload['inactiveCampaignSince']) ? (int) $payload['inactiveCampaignSince'] : null,
+            whatsAppNumberId:   $whatsAppNumberId,
         );
     }
 }

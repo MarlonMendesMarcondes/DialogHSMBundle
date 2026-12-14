@@ -132,6 +132,7 @@ class CampaignSubscriberActionTest extends TestCase
         ?string $batchQueueName = 'whatsapp_batch',
     ): WhatsAppNumber&MockObject {
         $mock = $this->createMock(WhatsAppNumber::class);
+        $mock->method('getId')->willReturn(7);
         $mock->method('getApiKey')->willReturn($apiKey);
         $mock->method('getBaseUrl')->willReturn($baseUrl);
         $mock->method('getIsPublished')->willReturn(true);
@@ -354,7 +355,9 @@ class CampaignSubscriberActionTest extends TestCase
         $this->assertSame('+5511999999991', $capturedBatch->items[0]->phone);
         $this->assertSame('+5511999999992', $capturedBatch->items[1]->phone);
         $this->assertSame('+5511999999993', $capturedBatch->items[2]->phone);
-        $this->assertSame('VALID_API_KEY_12345', $capturedBatch->items[0]->apiKey);
+        // A chave não vai na mensagem: o handler lê do número pelo id
+        $this->assertSame('', $capturedBatch->items[0]->apiKey);
+        $this->assertSame(7, $capturedBatch->items[0]->whatsAppNumberId);
     }
 
     public function testDirectSendDoesNotCallBatchHandlerWhenAllContactsAreInvalid(): void
@@ -721,8 +724,11 @@ class CampaignSubscriberActionTest extends TestCase
 
         $this->assertInstanceOf(SendWhatsAppMessage::class, $capturedMessage);
         $this->assertEquals('+5511888888888', $capturedMessage->phone);
-        $this->assertEquals('VALID_API_KEY_12345', $capturedMessage->apiKey);
-        $this->assertEquals('https://api.360dialog.com/v1/messages', $capturedMessage->baseUrl);
+        // Chave e baseUrl não vão para o broker: o handler lê do número pelo id
+        $this->assertSame('', $capturedMessage->apiKey);
+        $this->assertSame('', $capturedMessage->baseUrl);
+        $this->assertSame(7, $capturedMessage->whatsAppNumberId);
+        $this->assertStringNotContainsString('VALID_API_KEY_12345', serialize($capturedMessage));
         $this->assertEquals(5, $capturedMessage->leadId);
         $this->assertEquals('template_queue', $capturedMessage->payloadData['content'] ?? null);
     }
@@ -1032,8 +1038,9 @@ class CampaignSubscriberActionTest extends TestCase
         $item = $capturedBatch->items[0];
         $this->assertInstanceOf(SendWhatsAppMessage::class, $item);
         $this->assertEquals('+5511888888888', $item->phone);
-        $this->assertEquals('VALID_API_KEY_12345', $item->apiKey);
-        $this->assertEquals('https://api.360dialog.com/v1/messages', $item->baseUrl);
+        $this->assertSame('', $item->apiKey);
+        $this->assertSame('', $item->baseUrl);
+        $this->assertSame(7, $item->whatsAppNumberId);
         $this->assertEquals(5, $item->leadId);
     }
 
@@ -1146,58 +1153,6 @@ class CampaignSubscriberActionTest extends TestCase
         $event->expects($this->exactly(1))->method('pass');
 
         $this->subscriber->onCampaignTriggerAction($event);
-    }
-
-    // -------------------------------------------------------------------------
-    // Testes: resolveBaseUrl — fallback para plugin config e default
-    // -------------------------------------------------------------------------
-
-    public function testBaseUrlFallsBackToPluginConfigWhenNumberHasNoBaseUrl(): void
-    {
-        $this->enableIntegration(baseUrl: 'https://custom.plugin.url/messages');
-
-        $number = $this->buildWhatsAppNumber('VALID_API_KEY_12345', '');
-        $this->mockNumberModel->method('getEntity')->willReturn($number);
-
-        $contact = $this->buildContact('+5511999999999', 1);
-        $event   = $this->buildPendingEvent('dialoghsm.send_whatsapp', [1 => $contact]);
-
-        $capturedBatch = null;
-        $this->mockDirectBatchHandler
-            ->method('__invoke')
-            ->willReturnCallback(function (SendWhatsAppDirectBatchMessage $batch) use (&$capturedBatch): void {
-                $capturedBatch = $batch;
-            });
-
-        // Mensagem entregue à fila/envio direto: o contato é decidido na hora
-        $event->expects($this->exactly(1))->method('pass');
-        $this->subscriber->onCampaignTriggerAction($event);
-
-        $this->assertEquals('https://custom.plugin.url/messages', $capturedBatch->items[0]->baseUrl);
-    }
-
-    public function testBaseUrlFallsBackToHardcodedDefaultWhenBothNumberAndPluginConfigAreEmpty(): void
-    {
-        $this->enableIntegration(baseUrl: '');
-
-        $number = $this->buildWhatsAppNumber('VALID_API_KEY_12345', '');
-        $this->mockNumberModel->method('getEntity')->willReturn($number);
-
-        $contact = $this->buildContact('+5511999999999', 1);
-        $event   = $this->buildPendingEvent('dialoghsm.send_whatsapp', [1 => $contact]);
-
-        $capturedBatch = null;
-        $this->mockDirectBatchHandler
-            ->method('__invoke')
-            ->willReturnCallback(function (SendWhatsAppDirectBatchMessage $batch) use (&$capturedBatch): void {
-                $capturedBatch = $batch;
-            });
-
-        // Mensagem entregue à fila/envio direto: o contato é decidido na hora
-        $event->expects($this->exactly(1))->method('pass');
-        $this->subscriber->onCampaignTriggerAction($event);
-
-        $this->assertEquals('https://waba-v2.360dialog.io/messages', $capturedBatch->items[0]->baseUrl);
     }
 
     // -------------------------------------------------------------------------

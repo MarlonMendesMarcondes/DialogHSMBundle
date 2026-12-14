@@ -16,6 +16,7 @@ use MauticPlugin\DialogHSMBundle\MessageHandler\SendWhatsAppMessageHandler;
 use MauticPlugin\DialogHSMBundle\Service\BulkRateLimiter;
 use MauticPlugin\DialogHSMBundle\Service\CampaignActivityChecker;
 use MauticPlugin\DialogHSMBundle\Service\LeadEventLogWriter;
+use MauticPlugin\DialogHSMBundle\Service\PartnerConfigProvider;
 use MauticPlugin\DialogHSMBundle\Service\RedisContactCache;
 use MauticPlugin\DialogHSMBundle\Service\WhatsAppDncChecker;
 use MauticPlugin\DialogHSMBundle\Service\WorkerQueueContext;
@@ -1186,5 +1187,136 @@ class SendWhatsAppMessageHandlerTest extends TestCase
         $result = $this->handlerWithDnc(false)($this->makeMessage());
 
         $this->assertTrue($result['success']);
+    }
+
+    // -------------------------------------------------------------------------
+    // Testes: chave e baseUrl lidos do número (mensagem com whatsAppNumberId)
+    // -------------------------------------------------------------------------
+
+    private function handlerWithPartnerConfig(?PartnerConfigProvider $partnerConfig): SendWhatsAppMessageHandler
+    {
+        return new SendWhatsAppMessageHandler(
+            $this->mockApi,
+            $this->mockEntityManager,
+            $this->mockLogger,
+            $this->mockLeadModel,
+            $this->mockMessageLogRepository,
+            $this->mockRateLimiter,
+            $this->mockIntegrationsHelper,
+            $this->mockContactCache,
+            $this->mockWhatsAppNumberRepository,
+            $this->mockLeadEventLogWriter,
+            $this->mockCampaignActivityChecker,
+            $this->queueContext,
+            $this->mockBus,
+            partnerConfig: $partnerConfig,
+        );
+    }
+
+    private function makeKeylessMessage(int $numberId = 7): SendWhatsAppMessage
+    {
+        return new SendWhatsAppMessage(
+            leadId:             1,
+            phone:              '+5511999999999',
+            apiKey:             '',
+            baseUrl:            '',
+            payloadData:        ['content' => 'nome_template'],
+            templateName:       'nome_template',
+            whatsAppNumberName: 'Numero_Comercial',
+            whatsAppNumberId:   $numberId,
+        );
+    }
+
+    private function numberWith(string $apiKey, ?string $baseUrl, bool $published = true): WhatsAppNumber&MockObject
+    {
+        $number = $this->createMock(WhatsAppNumber::class);
+        $number->method('getIsPublished')->willReturn($published);
+        $number->method('getApiKey')->willReturn($apiKey);
+        $number->method('getBaseUrl')->willReturn($baseUrl);
+
+        return $number;
+    }
+
+    public function testKeylessMessageUsesCurrentKeyAndBaseUrlOfTheNumber(): void
+    {
+        $this->mockWhatsAppNumberRepository->expects($this->once())->method('find')->with(7)
+            ->willReturn($this->numberWith('CHAVE_NOVA', 'https://waba.novo.example/messages/'));
+        $this->mockWhatsAppNumberRepository->expects($this->never())->method('findOneBy');
+        $this->mockLeadModel->method('getEntity')->willReturn($this->mockLead);
+
+        $this->mockApi->expects($this->once())->method('sendMessage')
+            ->with('CHAVE_NOVA', 'https://waba.novo.example/messages', '+5511999999999', $this->anything(), $this->anything())
+            ->willReturn(['success' => true, 'response' => ['id' => 'abc'], 'error' => null, 'http_status' => 200, 'retryable' => false]);
+
+        $this->assertTrue(($this->handler)($this->makeKeylessMessage())['success']);
+    }
+
+    public function testKeylessMessageFallsBackToPluginBaseUrl(): void
+    {
+        $this->mockWhatsAppNumberRepository->method('find')->willReturn($this->numberWith('CHAVE', null));
+        $this->mockLeadModel->method('getEntity')->willReturn($this->mockLead);
+        $partnerConfig = $this->createMock(PartnerConfigProvider::class);
+        $partnerConfig->method('getDefaultBaseUrl')->willReturn('https://custom.plugin.url/messages');
+
+        $this->mockApi->expects($this->once())->method('sendMessage')
+            ->with('CHAVE', 'https://custom.plugin.url/messages', $this->anything(), $this->anything(), $this->anything())
+            ->willReturn(['success' => true, 'response' => null, 'error' => null, 'http_status' => 200, 'retryable' => false]);
+
+        $this->handlerWithPartnerConfig($partnerConfig)($this->makeKeylessMessage());
+    }
+
+    public function testKeylessMessageFallsBackToDefaultBaseUrlWithoutPluginConfig(): void
+    {
+        $this->mockWhatsAppNumberRepository->method('find')->willReturn($this->numberWith('CHAVE', ''));
+        $this->mockLeadModel->method('getEntity')->willReturn($this->mockLead);
+
+        $this->mockApi->expects($this->once())->method('sendMessage')
+            ->with('CHAVE', PartnerConfigProvider::DEFAULT_BASE_URL, $this->anything(), $this->anything(), $this->anything())
+            ->willReturn(['success' => true, 'response' => null, 'error' => null, 'http_status' => 200, 'retryable' => false]);
+
+        $this->handlerWithPartnerConfig(null)($this->makeKeylessMessage());
+    }
+
+    public function testKeylessMessageFailsWhenNumberHasNoKey(): void
+    {
+        $this->mockWhatsAppNumberRepository->method('find')->willReturn($this->numberWith('', null));
+        $this->mockApi->expects($this->never())->method('sendMessage');
+
+        $result = ($this->handler)($this->makeKeylessMessage());
+
+        $this->assertFalse($result['success']);
+        $this->assertFalse($result['retryable']);
+        $this->assertSame('Número WhatsApp sem chave de API', $result['error']);
+    }
+
+    public function testKeylessMessageSkipsWhenNumberWasRemoved(): void
+    {
+        $this->mockWhatsAppNumberRepository->method('find')->willReturn(null);
+        $this->mockApi->expects($this->never())->method('sendMessage');
+
+        $result = ($this->handler)($this->makeKeylessMessage());
+
+        $this->assertSame('Número WhatsApp desativado', $result['error']);
+    }
+
+    public function testKeylessMessageSerializesWithoutTheKeyAndKeepsTheNumberId(): void
+    {
+        $copy = unserialize(serialize($this->makeKeylessMessage(9)->withInactiveCampaignSince(123)));
+
+        $this->assertSame(9, $copy->whatsAppNumberId);
+        $this->assertSame('', $copy->apiKey);
+    }
+
+    public function testMessageSerializedBeforeNumberIdExistedStillCarriesItsKey(): void
+    {
+        // Mensagem que já estava na fila no deploy: sem whatsAppNumberId, usa a chave que traz
+        $raw = (array) $this->makeMessage();
+        unset($raw['whatsAppNumberId']);
+
+        $copy = (new \ReflectionClass(SendWhatsAppMessage::class))->newInstanceWithoutConstructor();
+        $copy->__unserialize($raw);
+
+        $this->assertNull($copy->whatsAppNumberId);
+        $this->assertSame('API_KEY', $copy->apiKey);
     }
 }

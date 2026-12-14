@@ -11,6 +11,11 @@ namespace MauticPlugin\DialogHSMBundle\Message;
  *
  * O padrão é legado de propósito: outros plugins montam esta mensagem e passam pelo handler
  * (o N8nDispatchBundle, por DialogHsmGateway) e não podem mudar de comportamento sem pedir.
+ *
+ * whatsAppNumberId: a mensagem não leva a chave de API nem o baseUrl (apiKey e baseUrl vazios) —
+ * o handler lê os dois do número na hora do envio. Assim a chave decifrada não fica no broker
+ * nem no transporte de falhas, e trocar a chave ou o baseUrl vale também para o que já está na
+ * fila. Sem o id (mensagem antiga na fila, chamada direta ao handler), valem apiKey e baseUrl.
  */
 class SendWhatsAppMessage
 {
@@ -28,6 +33,7 @@ class SendWhatsAppMessage
         public readonly bool $isBatch = false,
         public readonly bool $legacy = true,
         public readonly ?int $inactiveCampaignSince = null,
+        public readonly ?int $whatsAppNumberId = null,
     ) {
     }
 
@@ -55,6 +61,7 @@ class SendWhatsAppMessage
         // continua sem pré-validação e sem pausa até sair da fila.
         $this->legacy             = $data['legacy']             ?? true;
         $this->inactiveCampaignSince = $data['inactiveCampaignSince'] ?? null;
+        $this->whatsAppNumberId   = $data['whatsAppNumberId']   ?? null;
     }
 
     /**
@@ -76,6 +83,7 @@ class SendWhatsAppMessage
             isBatch:            $this->isBatch,
             legacy:             $this->legacy,
             inactiveCampaignSince: $this->inactiveCampaignSince,
+            whatsAppNumberId:   $this->whatsAppNumberId,
         );
     }
 
@@ -98,6 +106,7 @@ class SendWhatsAppMessage
             isBatch:            $isBatch,
             legacy:             $this->legacy,
             inactiveCampaignSince: $this->inactiveCampaignSince,
+            whatsAppNumberId:   $this->whatsAppNumberId,
         );
     }
 
@@ -121,6 +130,7 @@ class SendWhatsAppMessage
             isBatch:            $this->isBatch,
             legacy:             $this->legacy,
             inactiveCampaignSince: $since,
+            whatsAppNumberId:   $this->whatsAppNumberId,
         );
     }
 }

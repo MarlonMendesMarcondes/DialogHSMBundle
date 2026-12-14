@@ -631,7 +631,6 @@ class CampaignSubscriber implements EventSubscriberInterface
 
         $this->assertPayloadConfig($config);
 
-        $baseUrl    = $this->resolveBaseUrl($whatsAppNumber, $integration);
         $sendDelay  = (int) ($config['send_delay'] ?? 0);
         $batchLimit = (int) ($config['batch_limit'] ?? 0);
 
@@ -716,14 +715,16 @@ class CampaignSubscriber implements EventSubscriberInterface
             $messages[$logId] = new SendWhatsAppMessage(
                 leadId:             $contact->getId(),
                 phone:              $phone,
-                apiKey:             $apiKey,
-                baseUrl:            $baseUrl,
+                // Sem a chave: o handler lê a chave e o baseUrl do número na hora do envio.
+                apiKey:             '',
+                baseUrl:            '',
                 payloadData:        $payloadData,
                 templateName:       $templateName,
                 whatsAppNumberName: $whatsAppNumber->getName() ?? '',
                 campaignId:         $campaignId,
                 campaignEventId:    $campaignEventId,
                 legacy:             $legacy,
+                whatsAppNumberId:   (int) $whatsAppNumber->getId(),
             );
         }
 
@@ -1230,18 +1231,5 @@ class CampaignSubscriber implements EventSubscriberInterface
     private function isRedisTransport(string $dsn): bool
     {
         return str_starts_with($dsn, 'redis://') || str_starts_with($dsn, 'rediss://');
-    }
-
-    private function resolveBaseUrl(WhatsAppNumber $number, object $integration): string
-    {
-        $numberUrl = $number->getBaseUrl();
-        if (!empty($numberUrl)) {
-            return rtrim($numberUrl, '/');
-        }
-
-        $apiKeys   = $integration->getIntegrationConfiguration()->getApiKeys() ?? [];
-        $pluginUrl = $apiKeys['base_url'] ?? '';
-
-        return !empty($pluginUrl) ? rtrim($pluginUrl, '/') : 'https://waba-v2.360dialog.io/messages';
     }
 }

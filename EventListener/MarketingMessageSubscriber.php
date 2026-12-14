@@ -89,8 +89,6 @@ class MarketingMessageSubscriber implements EventSubscriberInterface
         }
 
         $apiKey    = $number->getApiKey();
-        $numberUrl = $number->getBaseUrl();
-        $baseUrl   = !empty($numberUrl) ? rtrim($numberUrl, '/') : 'https://waba-v2.360dialog.io/messages';
         $queueName = $number->getQueueName() ?: $number->getBatchQueueName();
         // Sem fila bulk, a mensagem vai para a fila batch e segue a taxa do batch
         $isBatch   = !$number->getQueueName();
@@ -152,8 +150,9 @@ class MarketingMessageSubscriber implements EventSubscriberInterface
                 $this->bus->dispatch(new SendWhatsAppMessage(
                     leadId:             (int) $contact->getId(),
                     phone:              $phone,
-                    apiKey:             $apiKey,
-                    baseUrl:            $baseUrl,
+                    // Sem a chave: o handler lê a chave e o baseUrl do número na hora do envio.
+                    apiKey:             '',
+                    baseUrl:            '',
                     payloadData:        $payloadData,
                     templateName:       $message->getTemplateName(),
                     whatsAppNumberName: $number->getName() ?? '',
@@ -165,6 +164,7 @@ class MarketingMessageSubscriber implements EventSubscriberInterface
                     campaignEventId:    $campaignEventId,
                     // Mensagem WhatsApp usa as proteções novas (pré-validação e pausa).
                     legacy:             false,
+                    whatsAppNumberId:   (int) $number->getId(),
                 ), $stamps);
                 $this->eventLogWriter->write($msgLog, LeadEventLogWriter::ACTION_DISPATCHED, new \DateTime());
                 $pendingEvent->pass($log);
@@ -207,8 +207,6 @@ class MarketingMessageSubscriber implements EventSubscriberInterface
         }
 
         $apiKey    = $number->getApiKey();
-        $numberUrl = $number->getBaseUrl();
-        $baseUrl   = !empty($numberUrl) ? rtrim($numberUrl, '/') : 'https://waba-v2.360dialog.io/messages';
         $queueName = $number->getQueueName() ?: $number->getBatchQueueName();
         // Sem fila bulk, a mensagem vai para a fila batch e segue a taxa do batch
         $isBatch   = !$number->getQueueName();
@@ -271,8 +269,9 @@ class MarketingMessageSubscriber implements EventSubscriberInterface
                 $this->bus->dispatch(new SendWhatsAppMessage(
                     leadId:             (int) $contact->getId(),
                     phone:              $phone,
-                    apiKey:             $apiKey,
-                    baseUrl:            $baseUrl,
+                    // Sem a chave: o handler lê a chave e o baseUrl do número na hora do envio.
+                    apiKey:             '',
+                    baseUrl:            '',
                     payloadData:        $payloadData,
                     templateName:       $message->getTemplateName(),
                     whatsAppNumberName: $number->getName() ?? '',
@@ -280,6 +279,7 @@ class MarketingMessageSubscriber implements EventSubscriberInterface
                     isBatch:            $isBatch,
                     // Mensagem WhatsApp usa as proteções novas (pré-validação e pausa).
                     legacy:             false,
+                    whatsAppNumberId:   (int) $number->getId(),
                 ), $stamps);
                 $this->eventLogWriter->write($msgLog, LeadEventLogWriter::ACTION_DISPATCHED, new \DateTime());
                 $queuedMessage->setProcessed();

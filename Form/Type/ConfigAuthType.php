@@ -396,8 +396,8 @@ class ConfigAuthType extends AbstractType
                 'label_attr'   => ['class' => 'control-label'],
                 'required'     => false,
                 'attr'         => ['class' => 'form-control', 'maxlength' => 250],
-                'always_empty' => false,
-                'data'         => $data['partner_api_key'] ?? '',
+                // Nunca devolve a chave salva ao navegador: em branco mantém a atual (PRE_SUBMIT).
+                'always_empty' => true,
                 'help'         => $partnerApiKeyStatusBadge,
                 'help_html'    => true,
             ]

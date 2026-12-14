@@ -57,7 +57,8 @@ class WhatsAppNumberType extends AbstractType
                 'label_attr'   => ['class' => 'control-label'],
                 'attr'         => ['class' => 'form-control', 'maxlength' => 250],
                 'required'     => false,
-                'always_empty' => false,
+                // Nunca devolve a chave salva ao navegador: em branco mantém a atual (PRE_SUBMIT).
+                'always_empty' => true,
             ]
         );
 

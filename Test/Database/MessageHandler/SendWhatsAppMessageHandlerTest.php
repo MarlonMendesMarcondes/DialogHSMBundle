@@ -125,4 +125,40 @@ class SendWhatsAppMessageHandlerTest extends DatabaseTestCase
         $this->assertArrayNotHasKey('paused', $result, 'Mensagem cancelada não pode voltar para a fila.');
         $this->assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM dialog_hsm_message_log WHERE lead_id = ?', [$lead]), 'Nenhum log novo pode ser recriado.');
     }
+
+    public function testKeylessMessageReadsTheDecryptedKeyAndBaseUrlOfTheNumber(): void
+    {
+        /** @var \Mautic\CoreBundle\Helper\EncryptionHelper $encryption */
+        $encryption = $this->getService('mautic.helper.encryption');
+
+        // Chave cifrada como no banco de produção; baseUrl interno é recusado pela proteção de
+        // SSRF antes de qualquer conexão — prova que o handler usou o baseUrl do número.
+        $numberId = $this->createWhatsAppNumber([
+            'api_key'  => 'ENC:'.$encryption->encrypt('CHAVE_REAL_DO_NUMERO'),
+            'base_url' => 'https://127.0.0.1/messages',
+        ]);
+        $lead = $this->createLead('+5511900000610');
+        $this->em->clear();
+
+        $number = $this->em->getRepository(\MauticPlugin\DialogHSMBundle\Entity\WhatsAppNumber::class)->find($numberId);
+        $this->assertSame('CHAVE_REAL_DO_NUMERO', $number->getApiKey(), 'O handler recebe a chave decifrada pelo postLoad.');
+
+        /** @var SendWhatsAppMessageHandler $handler */
+        $handler = $this->getService(SendWhatsAppMessageHandler::class);
+        $result  = $handler(new SendWhatsAppMessage(
+            leadId:             $lead,
+            phone:              '+5511900000610',
+            apiKey:             '',
+            baseUrl:            '',
+            payloadData:        ['content' => 'template_teste'],
+            templateName:       'template_teste',
+            whatsAppNumberName: (string) $number->getName(),
+            whatsAppNumberId:   $numberId,
+        ), skipRetry: true);
+
+        $this->assertFalse($result['success']);
+        $this->assertNotSame('Número WhatsApp sem chave de API', $result['error']);
+        $this->assertNotSame('Número WhatsApp desativado', $result['error']);
+        $this->assertStringContainsString('endereço interno', (string) $result['error']);
+    }
 }
