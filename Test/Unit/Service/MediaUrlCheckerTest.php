@@ -183,6 +183,7 @@ class MediaUrlCheckerTest extends TestCase
 
         $this->assertSame(['midia.exemplo.com.br:443:203.0.113.10'], $this->calls[0]['options']['curl'][\CURLOPT_RESOLVE]);
         $this->assertFalse($this->calls[0]['options']['allow_redirects']);
+        $this->assertSame('', $this->calls[0]['options']['proxy']);
     }
 
     public function testRedirectIsFollowedAndValidated(): void

@@ -1096,6 +1096,67 @@ class DialogHsmApiTest extends TestCase
         $this->assertStringNotContainsString('graph.facebook.com:graph.facebook.com', $entry);
     }
 
+    public function testSendMessageDoesNotFollowRedirectsNorUseProxy(): void
+    {
+        // Redirect levaria o D360-API-KEY a um host não validado; proxy resolveria o DNS por conta
+        // própria e anularia o CURLOPT_RESOLVE.
+        $capturedOptions = null;
+        $mockResponse    = new Response(200, [], json_encode(['messages' => [['id' => 'abc']]]));
+
+        $this->mockClient->method('request')
+            ->willReturnCallback(function (string $m, string $u, array $options) use (&$capturedOptions, $mockResponse) {
+                $capturedOptions = $options;
+                return $mockResponse;
+            });
+
+        $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', [
+            'content' => 'template', 'language' => 'pt_BR',
+        ]);
+
+        $this->assertFalse($capturedOptions['allow_redirects']);
+        $this->assertSame('', $capturedOptions['proxy']);
+    }
+
+    public function testRedirectResponseIsNotFollowedAndCountsAsFailure(): void
+    {
+        $calls = 0;
+        $this->mockClient->method('request')
+            ->willReturnCallback(function () use (&$calls) {
+                ++$calls;
+                return new Response(302, ['Location' => 'https://internal.corp/roubar']);
+            });
+
+        $result = $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', [
+            'content' => 'template', 'language' => 'pt_BR',
+        ]);
+
+        $this->assertSame(1, $calls);
+        $this->assertFalse($result['success']);
+        $this->assertSame(302, $result['http_status']);
+    }
+
+    public function testRedirectsStayOffWhenSsrfCheckIsDisabled(): void
+    {
+        // Sem a checagem (só em dev, fake API local) não há IP fixado: o proxy do ambiente fica
+        // valendo, mas o redirect continua desligado.
+        putenv('DIALOGHSM_DISABLE_SSRF_CHECK=1');
+        $capturedOptions = null;
+        $mockResponse    = new Response(200, [], json_encode(['messages' => [['id' => 'abc']]]));
+
+        $this->mockClient->method('request')
+            ->willReturnCallback(function (string $m, string $u, array $options) use (&$capturedOptions, $mockResponse) {
+                $capturedOptions = $options;
+                return $mockResponse;
+            });
+
+        $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', [
+            'content' => 'template', 'language' => 'pt_BR',
+        ]);
+
+        $this->assertFalse($capturedOptions['allow_redirects']);
+        $this->assertArrayNotHasKey('proxy', $capturedOptions);
+    }
+
     public function testMediaUrlOriginalHostnameIsPreserved(): void
     {
         // A URL de mídia é enviada ao 360dialog com o hostname original —
