@@ -16,6 +16,7 @@ use MauticPlugin\DialogHSMBundle\Message\SendWhatsAppMessage;
 use MauticPlugin\DialogHSMBundle\Model\WhatsAppMessageModel;
 use MauticPlugin\DialogHSMBundle\Service\LeadEventLogWriter;
 use MauticPlugin\DialogHSMBundle\Service\TemplatePayload;
+use MauticPlugin\DialogHSMBundle\Service\WhatsAppDncChecker;
 use MauticPlugin\DialogHSMBundle\Service\Variable\TemplateVariableResolver;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
@@ -32,6 +33,7 @@ class MarketingMessageSubscriber implements EventSubscriberInterface
         private readonly LoggerInterface $logger,
         private readonly LeadEventLogWriter $eventLogWriter,
         private readonly ?TemplateVariableResolver $variableResolver = null,
+        private readonly ?WhatsAppDncChecker $dncChecker = null,
     ) {
     }
 
@@ -110,10 +112,17 @@ class MarketingMessageSubscriber implements EventSubscriberInterface
         $campaignId      = $campaignEvent->getCampaign()?->getId();
         $campaignEventId = $campaignEvent->getId();
         $contacts        = $pendingEvent->getContacts();
+        $dncLeadIds      = $this->findDncLeadIds($contacts);
 
         foreach ($contacts as $logId => $contact) {
             $log   = $pendingEvent->getPending()->get($logId);
             $phone = trim((string) ($contact->getLeadPhoneNumber() ?? ''));
+
+            // DNC no WhatsApp: erro do contato — passWithError não reagenda nem conta no limite de 10%.
+            if (isset($dncLeadIds[(int) $contact->getId()])) {
+                $pendingEvent->passWithError($log, 'dialoghsm.campaign.error.dnc');
+                continue;
+            }
 
             // Erro do contato, não da configuração: passWithError não conta no limite de 10% que
             // despublica a campanha, nem reagenda o contato para falhar de novo.
@@ -210,9 +219,24 @@ class MarketingMessageSubscriber implements EventSubscriberInterface
 
         $stamps = [new AmqpStamp($queueName)];
 
+        // DNC marcado depois que a mensagem entrou na fila do canal: não envia.
+        $queuedContacts = [];
+        foreach ($event->getMessages() as $queuedMessage) {
+            if ($contact = $queuedMessage->getLead()) {
+                $queuedContacts[] = $contact;
+            }
+        }
+        $dncLeadIds = $this->findDncLeadIds($queuedContacts);
+
         foreach ($event->getMessages() as $queuedMessage) {
             $contact = $queuedMessage->getLead();
             if (!$contact) {
+                $queuedMessage->setFailed();
+                continue;
+            }
+
+            if (isset($dncLeadIds[(int) $contact->getId()])) {
+                $queuedMessage->setProcessed();
                 $queuedMessage->setFailed();
                 continue;
             }
@@ -280,6 +304,25 @@ class MarketingMessageSubscriber implements EventSubscriberInterface
 
         $this->em->clear(MessageLog::class);
         $event->stopPropagation();
+    }
+
+    /**
+     * @param iterable<Lead> $contacts
+     *
+     * @return array<int, true>
+     */
+    private function findDncLeadIds(iterable $contacts): array
+    {
+        if (null === $this->dncChecker) {
+            return [];
+        }
+
+        $leadIds = [];
+        foreach ($contacts as $contact) {
+            $leadIds[] = (int) $contact->getId();
+        }
+
+        return $this->dncChecker->findDncLeadIds($leadIds);
     }
 
     /**

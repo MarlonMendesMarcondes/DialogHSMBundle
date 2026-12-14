@@ -17,6 +17,7 @@ use MauticPlugin\DialogHSMBundle\Service\BulkRateLimiter;
 use MauticPlugin\DialogHSMBundle\Service\CampaignActivityChecker;
 use MauticPlugin\DialogHSMBundle\Service\LeadEventLogWriter;
 use MauticPlugin\DialogHSMBundle\Service\RedisContactCache;
+use MauticPlugin\DialogHSMBundle\Service\WhatsAppDncChecker;
 use MauticPlugin\DialogHSMBundle\Service\WorkerQueueContext;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -1103,5 +1104,87 @@ class SendWhatsAppMessageHandlerTest extends TestCase
             $this->queueContext,
             $this->mockBus,
         );
+    }
+
+    // -------------------------------------------------------------------------
+    // Testes: DNC no WhatsApp marcado depois de a mensagem entrar na fila
+    // -------------------------------------------------------------------------
+
+    private function handlerWithDnc(bool $isDnc): SendWhatsAppMessageHandler
+    {
+        $dncChecker = $this->createMock(WhatsAppDncChecker::class);
+        $dncChecker->method('isDnc')->willReturn($isDnc);
+
+        return new SendWhatsAppMessageHandler(
+            $this->mockApi,
+            $this->mockEntityManager,
+            $this->mockLogger,
+            $this->mockLeadModel,
+            $this->mockMessageLogRepository,
+            $this->mockRateLimiter,
+            $this->mockIntegrationsHelper,
+            $this->mockContactCache,
+            $this->mockWhatsAppNumberRepository,
+            $this->mockLeadEventLogWriter,
+            $this->mockCampaignActivityChecker,
+            $this->queueContext,
+            $this->mockBus,
+            dncChecker: $dncChecker,
+        );
+    }
+
+    public function testDncContactIsDiscardedWithoutCallingApi(): void
+    {
+        $this->mockApi->expects($this->never())->method('sendMessage');
+
+        $persisted = null;
+        $this->mockEntityManager->expects($this->once())->method('persist')
+            ->willReturnCallback(function (MessageLog $log) use (&$persisted): void {
+                $persisted = $log;
+            });
+
+        $result = $this->handlerWithDnc(true)($this->makeMessageWithCampaign());
+
+        $this->assertFalse($result['success']);
+        $this->assertTrue($result['discarded']);
+        $this->assertTrue($result['dnc']);
+        $this->assertFalse($result['retryable']);
+        $this->assertSame(MessageLog::STATUS_DLQ, $persisted->getStatus());
+        $this->assertSame(WhatsAppDncChecker::DISCARD_REASON, $persisted->getErrorMessage());
+    }
+
+    public function testDncDiscardUpdatesQueuedLogInsteadOfCreatingNew(): void
+    {
+        $queued = new MessageLog();
+        $queued->setStatus(MessageLog::STATUS_QUEUED);
+        $this->mockMessageLogRepository->method('find')->with(77)->willReturn($queued);
+        $this->mockApi->expects($this->never())->method('sendMessage');
+
+        $message = new SendWhatsAppMessage(
+            leadId:             1,
+            phone:              '+5511999999999',
+            apiKey:             'API_KEY',
+            baseUrl:            'https://api.360dialog.com/v1/messages',
+            payloadData:        ['content' => 'nome_template'],
+            templateName:       'nome_template',
+            queueLogId:         '77',
+        );
+
+        $this->mockEntityManager->expects($this->once())->method('persist')->with($this->identicalTo($queued));
+
+        $this->handlerWithDnc(true)($message);
+
+        $this->assertSame(MessageLog::STATUS_DLQ, $queued->getStatus());
+    }
+
+    public function testContactWithoutDncIsSent(): void
+    {
+        $this->mockLeadModel->method('getEntity')->willReturn($this->mockLead);
+        $this->mockApi->expects($this->once())->method('sendMessage')
+            ->willReturn(['success' => true, 'response' => ['id' => 'abc'], 'error' => null, 'http_status' => 200, 'retryable' => false]);
+
+        $result = $this->handlerWithDnc(false)($this->makeMessage());
+
+        $this->assertTrue($result['success']);
     }
 }

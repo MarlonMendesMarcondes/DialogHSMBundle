@@ -19,6 +19,7 @@ use MauticPlugin\DialogHSMBundle\Service\LeadEventLogWriter;
 use MauticPlugin\DialogHSMBundle\Service\BalanceAlertService;
 use MauticPlugin\DialogHSMBundle\Service\PartnerConfigProvider;
 use MauticPlugin\DialogHSMBundle\Service\PaymentBlockPauseService;
+use MauticPlugin\DialogHSMBundle\Service\WhatsAppDncChecker;
 use MauticPlugin\DialogHSMBundle\Service\Variable\TemplateVariableResolver;
 use Psr\Log\NullLogger;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
@@ -63,7 +64,7 @@ class CampaignSubscriberActionTest extends TestCase
         $this->subscriber = $this->makeSubscriber();
     }
 
-    private function makeSubscriber(string $directTransportDsn = 'null://null', ?PaymentBlockPauseService $paymentPause = null): CampaignSubscriber
+    private function makeSubscriber(string $directTransportDsn = 'null://null', ?PaymentBlockPauseService $paymentPause = null, ?WhatsAppDncChecker $dncChecker = null): CampaignSubscriber
     {
         return new CampaignSubscriber(
             $this->mockIntegrationsHelper,
@@ -77,7 +78,19 @@ class CampaignSubscriberActionTest extends TestCase
             $this->createMock(LeadEventLogWriter::class),
             $directTransportDsn,
             $paymentPause,
+            dncChecker: $dncChecker,
         );
+    }
+
+    /**
+     * @param int[] $dncLeadIds
+     */
+    private function dncCheckerFor(array $dncLeadIds): WhatsAppDncChecker&MockObject
+    {
+        $checker = $this->createMock(WhatsAppDncChecker::class);
+        $checker->method('findDncLeadIds')->willReturn(array_fill_keys($dncLeadIds, true));
+
+        return $checker;
     }
 
     // -------------------------------------------------------------------------
@@ -2774,5 +2787,81 @@ class CampaignSubscriberActionTest extends TestCase
 
         $this->assertSame('+5544988887777', $capturedMessage->phone);
         $this->assertSame(10, $capturedMessage->leadId);
+    }
+
+    // -------------------------------------------------------------------------
+    // Testes: DNC no WhatsApp
+    // -------------------------------------------------------------------------
+
+    public function testDirectSendSkipsDncContactWithPassWithErrorAndDiscardLog(): void
+    {
+        $this->enableIntegration();
+        $this->mockNumberModel->method('getEntity')->willReturn($this->buildWhatsAppNumber());
+        $subscriber = $this->makeSubscriber(dncChecker: $this->dncCheckerFor([2]));
+
+        $event = $this->buildPendingEvent('dialoghsm.send_whatsapp', $this->twoValidContacts());
+
+        $capturedBatch = null;
+        $this->mockDirectBatchHandler->expects($this->once())->method('__invoke')
+            ->willReturnCallback(function (SendWhatsAppDirectBatchMessage $batch) use (&$capturedBatch): array {
+                $capturedBatch = $batch;
+
+                return [['success' => true]];
+            });
+
+        $persisted = [];
+        $this->mockEntityManager->method('persist')->willReturnCallback(function (object $entity) use (&$persisted): void {
+            $persisted[] = $entity;
+        });
+
+        $event->expects($this->once())->method('pass');
+        $event->expects($this->once())->method('passWithError')
+            ->with($this->anything(), 'dialoghsm.campaign.error.dnc');
+        $event->expects($this->never())->method('fail');
+
+        $subscriber->onCampaignTriggerAction($event);
+
+        $this->assertCount(1, $capturedBatch->items);
+        $this->assertSame(1, $capturedBatch->items[0]->leadId);
+
+        $this->assertCount(1, $persisted);
+        $this->assertInstanceOf(MessageLog::class, $persisted[0]);
+        $this->assertSame(2, $persisted[0]->getLeadId());
+        $this->assertSame(MessageLog::STATUS_DLQ, $persisted[0]->getStatus());
+        $this->assertSame(WhatsAppDncChecker::DISCARD_REASON, $persisted[0]->getErrorMessage());
+    }
+
+    public function testQueueSendDoesNotDispatchDncContact(): void
+    {
+        $this->enableIntegration();
+        $this->mockNumberModel->method('getEntity')->willReturn($this->buildWhatsAppNumber());
+        $subscriber = $this->makeSubscriber(dncChecker: $this->dncCheckerFor([1, 2]));
+
+        $event = $this->buildPendingEvent('dialoghsm.send_whatsapp_queue', $this->twoValidContacts());
+
+        $this->mockBus->expects($this->never())->method('dispatch');
+        $event->expects($this->never())->method('pass');
+        $event->expects($this->exactly(2))->method('passWithError')
+            ->with($this->anything(), 'dialoghsm.campaign.error.dnc');
+
+        $subscriber->onCampaignTriggerActionQueue($event);
+    }
+
+    public function testInlineDiscardByHandlerForDncUsesDncReason(): void
+    {
+        // DNC marcado entre a montagem e o envio: o handler descarta e devolve dnc=true.
+        $this->enableIntegration();
+        $this->mockNumberModel->method('getEntity')->willReturn($this->buildWhatsAppNumber());
+        $subscriber = $this->makeSubscriber(dncChecker: $this->dncCheckerFor([]));
+
+        $event = $this->buildPendingEvent('dialoghsm.send_whatsapp', [1 => $this->buildContact('+5511999999999', 1)]);
+
+        $this->mockDirectBatchHandler->method('__invoke')
+            ->willReturn([['success' => false, 'discarded' => true, 'dnc' => true]]);
+
+        $event->expects($this->once())->method('passWithError')
+            ->with($this->anything(), 'dialoghsm.campaign.error.dnc');
+
+        $subscriber->onCampaignTriggerAction($event);
     }
 }

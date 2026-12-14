@@ -35,6 +35,7 @@ use MauticPlugin\DialogHSMBundle\Pacing\PacedSettings;
 use MauticPlugin\DialogHSMBundle\Service\LeadEventLogWriter;
 use MauticPlugin\DialogHSMBundle\Service\PaymentBlockPauseService;
 use MauticPlugin\DialogHSMBundle\Service\TemplatePayload;
+use MauticPlugin\DialogHSMBundle\Service\WhatsAppDncChecker;
 use MauticPlugin\DialogHSMBundle\Service\Variable\TemplateVariableResolver;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
@@ -126,6 +127,7 @@ class CampaignSubscriber implements EventSubscriberInterface
         private ?PaymentBlockPauseService $paymentPause = null,
         private ?TemplateVariableResolver $variableResolver = null,
         private ?PacedScheduler $pacedScheduler = null,
+        private ?WhatsAppDncChecker $dncChecker = null,
     ) {
     }
 
@@ -387,7 +389,9 @@ class CampaignSubscriber implements EventSubscriberInterface
 
             $log = $event->getPending()->get($logIdByLead[$item->leadId]);
             if (null !== $log) {
-                $event->passWithError($log, 'dialoghsm.campaign.error.send_failed');
+                // DNC marcado entre a montagem e o envio: o handler descartou.
+                $reason = true === ($results[$i]['dnc'] ?? false) ? 'dialoghsm.campaign.error.dnc' : 'dialoghsm.campaign.error.send_failed';
+                $event->passWithError($log, $reason);
             }
         }
     }
@@ -634,6 +638,16 @@ class CampaignSubscriber implements EventSubscriberInterface
         // 2. Montagem — nada é enviado até todos os contatos do lote estarem montados
         $messages = [];
 
+        // Uma consulta por lote: contatos com DNC no WhatsApp não recebem.
+        $dncLeadIds = [];
+        if (null !== $this->dncChecker) {
+            $leadIds = [];
+            foreach ($event->getContacts() as $contact) {
+                $leadIds[] = (int) $contact->getId();
+            }
+            $dncLeadIds = $this->dncChecker->findDncLeadIds($leadIds);
+        }
+
         foreach ($event->getContacts() as $logId => $contact) {
             // Re-execução: já existe envio desta execução — decide com base no status real
             $existingLog = $this->messageLogRepository->findByCampaignEventAndLead(
@@ -658,6 +672,27 @@ class CampaignSubscriber implements EventSubscriberInterface
                     'O nome do template (item "content" dos Dados do Payload) ficou vazio para o contato #%d após substituir os tokens.',
                     $contact->getId()
                 ));
+            }
+
+            // DNC: erro do contato, não da configuração — passWithError não reagenda nem conta no
+            // limite de 10% que desativa a campanha. Fica registrado como descartado.
+            if (isset($dncLeadIds[(int) $contact->getId()])) {
+                $this->persistFailureLog(
+                    $contact->getId(),
+                    $phone ?: 'unknown',
+                    $templateName,
+                    $whatsAppNumber->getName() ?? '',
+                    WhatsAppDncChecker::DISCARD_REASON,
+                    $campaignId,
+                    $campaignEventId,
+                    MessageLog::STATUS_DLQ,
+                );
+                $event->passWithError(
+                    $event->getPending()->get($logId),
+                    'dialoghsm.campaign.error.dnc'
+                );
+                $decided[$logId] = true;
+                continue;
             }
 
             if (!$this->isValidE164($phone)) {
@@ -979,6 +1014,7 @@ class CampaignSubscriber implements EventSubscriberInterface
         string $errorMessage,
         ?int $campaignId,
         ?int $campaignEventId,
+        string $status = MessageLog::STATUS_FAILED,
     ): void {
         try {
             $log = new MessageLog();
@@ -989,7 +1025,7 @@ class CampaignSubscriber implements EventSubscriberInterface
             $log->setTemplateName($templateName);
             $log->setPhoneNumber($phone);
             $log->setWamid(null);
-            $log->setStatus(MessageLog::STATUS_FAILED);
+            $log->setStatus($status);
             $log->setHttpStatusCode(null);
             $log->setApiResponse(null);
             $log->setErrorMessage(mb_substr($errorMessage, 0, 500));
@@ -999,7 +1035,7 @@ class CampaignSubscriber implements EventSubscriberInterface
             $this->entityManager->flush();
 
             try {
-                $this->leadEventLogWriter->write($log, MessageLog::STATUS_FAILED, $log->getDateSent() ?? new \DateTime());
+                $this->leadEventLogWriter->write($log, $status, $log->getDateSent() ?? new \DateTime());
             } catch (\Throwable) {}
         } catch (\Throwable $e) {
             $this->logger->warning('DialogHSM: Falha ao registrar log de erro de campanha', [

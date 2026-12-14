@@ -19,6 +19,7 @@ use MauticPlugin\DialogHSMBundle\Service\CampaignActivityChecker;
 use MauticPlugin\DialogHSMBundle\Service\LeadEventLogWriter;
 use MauticPlugin\DialogHSMBundle\Service\PaymentBlockPauseService;
 use MauticPlugin\DialogHSMBundle\Service\RedisContactCache;
+use MauticPlugin\DialogHSMBundle\Service\WhatsAppDncChecker;
 use MauticPlugin\DialogHSMBundle\Service\WorkerQueueContext;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
@@ -79,6 +80,7 @@ class SendWhatsAppMessageHandler
         private WorkerQueueContext $queueContext,
         private MessageBusInterface $bus,
         private ?PaymentBlockPauseService $paymentPause = null,
+        private ?WhatsAppDncChecker $dncChecker = null,
     ) {
     }
 
@@ -97,7 +99,7 @@ class SendWhatsAppMessageHandler
      * enviada nem registrada. Consumo da fila: ela já voltou para a fila com atraso. Lote
      * (skipRetry): quem chamou decide (SendWhatsAppDirectBatchMessageHandler).
      *
-     * @return array{success: bool, response: array|null, error: string|null, http_status: int|null, retryable: bool, paused?: bool, payment_blocked?: bool, invalid?: bool}
+     * @return array{success: bool, response: array|null, error: string|null, http_status: int|null, retryable: bool, paused?: bool, payment_blocked?: bool, invalid?: bool, discarded?: bool, dnc?: bool}
      *
      * @throws TransientApiException quando o erro é transitório (rede, rate limit, 5xx) e $skipRetry=false,
      *                               para que o Symfony Messenger aplique a retry strategy configurada.
@@ -145,6 +147,30 @@ class SendWhatsAppMessageHandler
             ]);
 
             return ['success' => false, 'cancelled' => true, 'response' => null, 'error' => 'Envio cancelado', 'http_status' => null, 'retryable' => false];
+        }
+
+        // Contato com DNC no WhatsApp: descarta. Os pontos de entrada já filtram, mas o DNC pode
+        // ter sido marcado depois que a mensagem entrou na fila (ou no lote programado). Vale
+        // para todo caminho — fila, lote direto, inline e lotes programados passam por aqui.
+        if (null !== $this->dncChecker && $this->dncChecker->isDnc($message->leadId)) {
+            $result = ['success' => false, 'response' => null, 'error' => WhatsAppDncChecker::DISCARD_REASON, 'http_status' => null, 'wamid' => null, 'retryable' => false, 'discarded' => true, 'dnc' => true];
+
+            $this->logger->info('DialogHSM: envio descartado — contato com DNC no WhatsApp', [
+                'lead_id'           => $message->leadId,
+                'campaign_id'       => $message->campaignId,
+                'campaign_event_id' => $message->campaignEventId,
+            ]);
+
+            try {
+                $this->logMessage($message->leadId, $message->templateName, $message->phone, $message->whatsAppNumberName, $result, $message->campaignId, $message->campaignEventId, $message->queueLogId, $skipHousekeeping);
+            } catch (\Throwable $e) {
+                $this->logger->warning('DialogHSM: Falha ao registrar log da mensagem', [
+                    'lead_id' => $message->leadId,
+                    'error'   => $e->getMessage(),
+                ]);
+            }
+
+            return $result;
         }
 
         // Campanha desativada (ou fora do período) com a mensagem já na fila: não envia e devolve
@@ -443,8 +469,8 @@ class SendWhatsAppMessageHandler
         // pending_webhook = 360dialog aceitou (HTTP 200); a Meta ainda não confirmou.
         // failed aqui = erro de API (HTTP 4xx/5xx); rejeição da Meta vem via webhook.
         // invalid = barrada na pré-validação; a API nem foi chamada.
-        // dlq ("Descartada") = o plugin decidiu não enviar (campanha desativada além do prazo ou
-        // removida); a API nem foi chamada, então não é falha de envio.
+        // dlq ("Descartada") = o plugin decidiu não enviar (campanha desativada além do prazo,
+        // campanha removida ou contato com DNC); a API nem foi chamada, então não é falha de envio.
         $status = match (true) {
             $result['success'] => MessageLog::STATUS_PENDING_WEBHOOK,
             $invalid           => MessageLog::STATUS_INVALID,
