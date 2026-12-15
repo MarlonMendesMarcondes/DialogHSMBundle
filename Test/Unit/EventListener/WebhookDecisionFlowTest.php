@@ -42,6 +42,15 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
  */
 class WebhookDecisionFlowTest extends TestCase
 {
+    /**
+     * Número já registrado, dentro do prazo em que a URL antiga ainda vale: os testes chamam
+     * process() sem token. Número sem token não recebe webhook nenhum.
+     */
+    private static function registeredNumber(): WhatsAppNumber
+    {
+        return (new WhatsAppNumber())->setWebhookToken(str_repeat('ab', 24));
+    }
+
     private function makeSubscriber(): CampaignSubscriber
     {
         return new CampaignSubscriber(
@@ -66,7 +75,7 @@ class WebhookDecisionFlowTest extends TestCase
             ->disableOriginalConstructor()
             ->onlyMethods(['findByPhoneNumber'])
             ->getMock();
-        $numberRepo->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $numberRepo->method('findByPhoneNumber')->willReturn(self::registeredNumber());
 
         $realTimeExecutioner = $this->createMock(RealTimeExecutioner::class);
         $logRepository       = $this->createMock(MessageLogRepository::class);

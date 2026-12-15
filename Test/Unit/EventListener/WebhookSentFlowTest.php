@@ -48,6 +48,15 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
  */
 class WebhookSentFlowTest extends TestCase
 {
+    /**
+     * Número já registrado, dentro do prazo em que a URL antiga ainda vale: os testes chamam
+     * process() sem token. Número sem token não recebe webhook nenhum.
+     */
+    private static function registeredNumber(): WhatsAppNumber
+    {
+        return (new WhatsAppNumber())->setWebhookToken(str_repeat('ab', 24));
+    }
+
     // -------------------------------------------------------------------------
     // Helpers compartilhados
     // -------------------------------------------------------------------------
@@ -147,7 +156,7 @@ class WebhookSentFlowTest extends TestCase
             ->disableOriginalConstructor()
             ->onlyMethods(['findByPhoneNumber'])
             ->getMock();
-        $numberRepo->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $numberRepo->method('findByPhoneNumber')->willReturn(self::registeredNumber());
 
         $logRepo = $this->createMock(MessageLogRepository::class);
         $logRepo->method('findByWamid')->willReturn($sharedLog);
@@ -295,7 +304,7 @@ class WebhookSentFlowTest extends TestCase
             ->disableOriginalConstructor()
             ->onlyMethods(['findByPhoneNumber'])
             ->getMock();
-        $numberRepo->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $numberRepo->method('findByPhoneNumber')->willReturn(self::registeredNumber());
 
         $logRepo = $this->createMock(MessageLogRepository::class);
         $logRepo->method('findByWamid')->willReturn($sharedLog);

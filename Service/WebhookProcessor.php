@@ -103,19 +103,18 @@ class WebhookProcessor
     }
 
     /**
-     * Número com token: só a URL com o token certo, ou a URL antiga dentro do prazo de transição.
-     * Número sem token (ainda não registrado de novo na 360dialog): a URL antiga, como antes.
+     * Só a URL com o token certo, ou a URL antiga dentro do prazo de transição depois do registro.
+     * Número sem token não recebe nada: precisa ser registrado ("Registrar / Atualizar").
      */
     private function isAuthorized(WhatsAppNumber $number, ?string $token): bool
     {
         $expected = $number->getWebhookToken();
-
-        if (null !== $token) {
-            return null !== $expected && hash_equals($expected, $token);
+        if (null === $expected) {
+            return false;
         }
 
-        if (null === $expected) {
-            return true;
+        if (null !== $token) {
+            return hash_equals($expected, $token);
         }
 
         $since = $number->getWebhookTokenDate();

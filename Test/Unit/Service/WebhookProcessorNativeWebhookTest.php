@@ -31,6 +31,15 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
  */
 class WebhookProcessorNativeWebhookTest extends TestCase
 {
+    /**
+     * Número já registrado, dentro do prazo em que a URL antiga ainda vale: os testes chamam
+     * process() sem token. Número sem token não recebe webhook nenhum.
+     */
+    private static function registeredNumber(): WhatsAppNumber
+    {
+        return (new WhatsAppNumber())->setWebhookToken(str_repeat('ab', 24));
+    }
+
     private WhatsAppNumberRepository&MockObject $numberRepository;
     private MessageLogRepository&MockObject $logRepository;
     private EntityManagerInterface&MockObject $em;
@@ -51,7 +60,7 @@ class WebhookProcessorNativeWebhookTest extends TestCase
             ->disableOriginalConstructor()
             ->onlyMethods(['findByPhoneNumber'])
             ->getMock();
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
 
         $this->logRepository       = $this->createMock(MessageLogRepository::class);
         $this->em                  = $this->createMock(EntityManagerInterface::class);

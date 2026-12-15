@@ -124,6 +124,10 @@ abstract class DatabaseTestCase extends TestCase
             'api_key_enc_marker' => 1,
             'provider'           => '360dialog',
             'date_added'         => $this->utcNow(),
+            // Registrado agora: dentro do prazo em que a URL antiga ainda vale (os testes chamam o
+            // webhook sem token). Número sem token não recebe webhook nenhum.
+            'webhook_token'      => str_repeat('ab', 24),
+            'webhook_token_date' => $this->utcNow(),
         ]);
 
         return (int) $this->connection->lastInsertId();

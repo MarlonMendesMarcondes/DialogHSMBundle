@@ -25,6 +25,15 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 class WebhookProcessorTest extends TestCase
 {
+    /**
+     * Número já registrado, dentro do prazo em que a URL antiga ainda vale: os testes chamam
+     * process() sem token. Número sem token não recebe webhook nenhum.
+     */
+    private static function registeredNumber(): WhatsAppNumber
+    {
+        return (new WhatsAppNumber())->setWebhookToken(str_repeat('ab', 24));
+    }
+
     /** @var WhatsAppNumberRepository&MockObject */
     private WhatsAppNumberRepository $numberRepository;
     private MessageLogRepository&MockObject $logRepository;
@@ -118,7 +127,7 @@ class WebhookProcessorTest extends TestCase
 
     public function testValidPhoneNumberWithEmptyStatusesReturns200(): void
     {
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->expects($this->never())->method('findByWamid');
 
         $result = $this->processor->process('+5511999999999', $this->makePayload([]));
@@ -148,11 +157,11 @@ class WebhookProcessorTest extends TestCase
         return (new WhatsAppNumber())->setWebhookToken(self::TOKEN, $since ?? new \DateTime());
     }
 
-    public function testNumberWithoutTokenStillAcceptsLegacyUrl(): void
+    public function testNumberWithoutTokenRefusesLegacyUrl(): void
     {
         $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
 
-        $this->assertSame(200, $this->processor->process('+5511999999999', $this->makePayload([])));
+        $this->assertSame(404, $this->processor->process('+5511999999999', $this->makePayload([])));
     }
 
     public function testNumberCreatedWithTokenRefusesLegacyUrl(): void
@@ -217,7 +226,7 @@ class WebhookProcessorTest extends TestCase
 
     public function testBodyWithTooManyEventsIsRefused(): void
     {
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->expects($this->never())->method('findByWamid');
 
         $statuses = array_fill(0, WebhookProcessor::MAX_EVENTS_PER_BODY + 1, $this->makeStatusEntry('wamid.x', 'read'));
@@ -233,7 +242,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_SENT);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->with('wamid.abc')->willReturn($log);
         $this->em->expects($this->once())->method('flush');
 
@@ -248,7 +257,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_DELIVERED);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->expects($this->never())->method('flush');
 
@@ -263,7 +272,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_READ);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->expects($this->never())->method('flush');
 
@@ -278,7 +287,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_FAILED);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->expects($this->never())->method('flush');
 
@@ -300,7 +309,7 @@ class WebhookProcessorTest extends TestCase
         $log = $this->makeLog(MessageLog::STATUS_INVALID);
         $log->setCampaignEventId(7);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->expects($this->never())->method('flush');
         $this->realTimeExecutioner->expects($this->never())->method('execute');
@@ -324,7 +333,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_DLQ);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->expects($this->never())->method('flush');
 
@@ -343,7 +352,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_SENT);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->expects($this->once())->method('flush');
 
@@ -358,7 +367,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_DELIVERED);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->expects($this->once())->method('flush');
 
@@ -373,7 +382,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_READ);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->expects($this->never())->method('flush');
 
@@ -397,7 +406,7 @@ class WebhookProcessorTest extends TestCase
         $lead = $this->createMock(Lead::class);
         $this->leadModel->method('getEntity')->with(42)->willReturn($lead);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
 
         // Contato de sistema (sem device/cookie/CURRENT_LEAD_CHANGED), limpo depois da decisão
@@ -423,7 +432,7 @@ class WebhookProcessorTest extends TestCase
         $lead = $this->createMock(Lead::class);
         $this->leadModel->method('getEntity')->with(42)->willReturn($lead);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
 
         // Contato de sistema (sem device/cookie/CURRENT_LEAD_CHANGED), limpo depois da decisão
@@ -451,7 +460,7 @@ class WebhookProcessorTest extends TestCase
         $log->setCampaignEventId(7);
 
         $this->leadModel->method('getEntity')->with(42)->willReturn($this->createMock(Lead::class));
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
 
         $decisions = [];
@@ -489,7 +498,7 @@ class WebhookProcessorTest extends TestCase
         $deliveredAt = $log->getDateDelivered();
 
         $this->leadModel->method('getEntity')->with(42)->willReturn($this->createMock(Lead::class));
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
 
         $this->realTimeExecutioner->expects($this->once())
@@ -509,7 +518,7 @@ class WebhookProcessorTest extends TestCase
         $log->setLeadId(42);
         $log->setCampaignEventId(7);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
 
         $this->realTimeExecutioner->expects($this->never())->method('execute');
@@ -525,7 +534,7 @@ class WebhookProcessorTest extends TestCase
         $log->setLeadId(42);
         $log->setCampaignEventId(7);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
 
         $this->realTimeExecutioner->expects($this->never())->method('execute');
@@ -542,7 +551,7 @@ class WebhookProcessorTest extends TestCase
         $log = $this->makeLog(MessageLog::STATUS_SENT);
         $log->setLeadId(42);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->leadModel->method('getEntity')->willReturn($this->createMock(Lead::class));
 
@@ -563,7 +572,7 @@ class WebhookProcessorTest extends TestCase
 
         $this->leadModel->method('getEntity')->with(42)->willReturn(null);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
 
         $this->realTimeExecutioner->expects($this->never())->method('execute');
@@ -582,7 +591,7 @@ class WebhookProcessorTest extends TestCase
         $lead = $this->createMock(Lead::class);
         $this->leadModel->method('getEntity')->with(42)->willReturn($lead);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
 
         $this->realTimeExecutioner->method('execute')
@@ -601,7 +610,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_FAILED);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->expects($this->never())->method('flush');
 
@@ -620,7 +629,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_PENDING_WEBHOOK);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->expects($this->once())->method('flush');
 
@@ -635,7 +644,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_SENT);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->expects($this->never())->method('flush');
 
@@ -654,7 +663,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_PENDING_WEBHOOK);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->expects($this->once())->method('flush');
 
@@ -669,7 +678,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_PENDING_WEBHOOK);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->expects($this->once())->method('flush');
 
@@ -684,7 +693,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_PENDING_WEBHOOK);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->expects($this->once())->method('flush');
 
@@ -704,7 +713,7 @@ class WebhookProcessorTest extends TestCase
 
     public function testUnknownWamidIsSkippedGracefully(): void
     {
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn(null);
         $this->em->expects($this->never())->method('flush');
 
@@ -721,7 +730,7 @@ class WebhookProcessorTest extends TestCase
 
     public function testEmptyPayloadReturns200WithoutCrash(): void
     {
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->expects($this->never())->method('findByWamid');
 
         $result = $this->processor->process('+5511999999999', []);
@@ -731,7 +740,7 @@ class WebhookProcessorTest extends TestCase
 
     public function testMissingStatusesKeyReturns200WithoutCrash(): void
     {
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->expects($this->never())->method('findByWamid');
 
         $result = $this->processor->process('+5511999999999', [
@@ -747,7 +756,7 @@ class WebhookProcessorTest extends TestCase
 
     public function testStatusEntryWithoutIdIsSkipped(): void
     {
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->expects($this->never())->method('findByWamid');
 
         $result = $this->processor->process('+5511999999999', $this->makePayload([
@@ -759,7 +768,7 @@ class WebhookProcessorTest extends TestCase
 
     public function testStatusEntryWithEmptyIdIsSkipped(): void
     {
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->expects($this->never())->method('findByWamid');
 
         $result = $this->processor->process('+5511999999999', $this->makePayload([
@@ -778,7 +787,7 @@ class WebhookProcessorTest extends TestCase
         $log1 = $this->makeLog(MessageLog::STATUS_SENT);
         $log2 = $this->makeLog(MessageLog::STATUS_SENT);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')
             ->willReturnMap([
                 ['wamid.1', $log1],
@@ -800,7 +809,7 @@ class WebhookProcessorTest extends TestCase
         $log1 = $this->makeLog(MessageLog::STATUS_SENT);
         $log2 = $this->makeLog(MessageLog::STATUS_DELIVERED);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')
             ->willReturnMap([
                 ['wamid.entry1', $log1],
@@ -831,7 +840,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_SENT);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')
             ->willReturnMap([
                 ['wamid.existe', $log],
@@ -856,7 +865,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_SENT);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->method('flush');
 
@@ -875,7 +884,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_DELIVERED);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->method('flush');
 
@@ -894,7 +903,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_READ);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->expects($this->never())->method('flush');
 
@@ -912,7 +921,7 @@ class WebhookProcessorTest extends TestCase
 
     public function testProcessReturns200OnSuccess(): void
     {
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn(null);
 
         $result = $this->processor->process('+5511999999999', $this->makePayload([
@@ -924,7 +933,7 @@ class WebhookProcessorTest extends TestCase
 
     public function testProcessReturns200EvenWhenNoStatusesMatch(): void
     {
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn(null);
 
         $result = $this->processor->process('+5511999999999', $this->makePayload([
@@ -942,7 +951,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_SENT);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->expects($this->once())->method('flush');
 
@@ -959,7 +968,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_QUEUED);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->expects($this->once())->method('flush');
 
@@ -976,7 +985,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_SENT);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->method('flush');
 
@@ -994,7 +1003,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_SENT);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->method('flush');
 
@@ -1011,7 +1020,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_READ);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->expects($this->never())->method('flush');
 
@@ -1028,7 +1037,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_DELIVERED);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->expects($this->never())->method('flush');
 
@@ -1045,7 +1054,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_FAILED);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->expects($this->never())->method('flush');
 
@@ -1066,7 +1075,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_SENT);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->method('flush');
 
@@ -1085,7 +1094,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_SENT);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->method('flush');
 
@@ -1100,7 +1109,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_READ);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
 
         $this->dispatcher->expects($this->never())->method('dispatch');
@@ -1125,7 +1134,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_SENT);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->method('flush');
 
@@ -1151,7 +1160,7 @@ class WebhookProcessorTest extends TestCase
     {
         // Rejeição da Meta: tem webhookErrorCode
         $logMeta = $this->makeLog(MessageLog::STATUS_SENT);
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($logMeta);
         $this->em->method('flush');
 
@@ -1182,7 +1191,7 @@ class WebhookProcessorTest extends TestCase
         $lead = $this->createMock(\Mautic\LeadBundle\Entity\Lead::class);
         $this->leadModel->method('getEntity')->with(99)->willReturn($lead);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->method('flush');
 
@@ -1216,7 +1225,7 @@ class WebhookProcessorTest extends TestCase
         $lead = $this->createMock(\Mautic\LeadBundle\Entity\Lead::class);
         $this->leadModel->method('getEntity')->with(99)->willReturn($lead);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->method('flush');
 
@@ -1249,7 +1258,7 @@ class WebhookProcessorTest extends TestCase
         $lead = $this->createMock(\Mautic\LeadBundle\Entity\Lead::class);
         $this->leadModel->method('getEntity')->with(99)->willReturn($lead);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->method('flush');
 
@@ -1278,7 +1287,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_PENDING_WEBHOOK);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->method('flush');
 
@@ -1295,7 +1304,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_SENT);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->method('flush');
 
@@ -1319,7 +1328,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_DELIVERED);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->method('flush');
 
@@ -1343,7 +1352,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_READ);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
 
         $this->eventLogWriter->expects($this->never())->method('write');
@@ -1357,7 +1366,7 @@ class WebhookProcessorTest extends TestCase
     {
         $log = $this->makeLog(MessageLog::STATUS_SENT);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->method('flush');
 
@@ -1383,7 +1392,7 @@ class WebhookProcessorTest extends TestCase
         $lead = $this->createMock(Lead::class);
         $this->leadModel->method('getEntity')->with(42)->willReturn($lead);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->method('flush');
 
@@ -1401,7 +1410,7 @@ class WebhookProcessorTest extends TestCase
         $log = $this->makeLog(MessageLog::STATUS_SENT);
         $log->setLeadId(42);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->method('flush');
 
@@ -1417,7 +1426,7 @@ class WebhookProcessorTest extends TestCase
         $log = $this->makeLog(MessageLog::STATUS_PENDING_WEBHOOK);
         $log->setLeadId(42);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->method('flush');
 
@@ -1433,7 +1442,7 @@ class WebhookProcessorTest extends TestCase
         $log = $this->makeLog(MessageLog::STATUS_SENT);
         $log->setLeadId(42);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->method('flush');
 
@@ -1451,7 +1460,7 @@ class WebhookProcessorTest extends TestCase
         $log = $this->makeLog(MessageLog::STATUS_DELIVERED);
         // leadId não definido — log sem lead
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->method('flush');
 
@@ -1469,7 +1478,7 @@ class WebhookProcessorTest extends TestCase
 
         $this->leadModel->method('getEntity')->with(99)->willReturn(null);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->method('flush');
 
@@ -1488,7 +1497,7 @@ class WebhookProcessorTest extends TestCase
         $lead = $this->createMock(Lead::class);
         $this->leadModel->method('getEntity')->with(42)->willReturn($lead);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->method('flush');
 
@@ -1508,7 +1517,7 @@ class WebhookProcessorTest extends TestCase
         $log = $this->makeLog(MessageLog::STATUS_READ);
         $log->setLeadId(42);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->em->expects($this->never())->method('flush');
 
@@ -1587,7 +1596,7 @@ class WebhookProcessorTest extends TestCase
         $repo = $this->makeLeadRepo([$lead]);
         $log  = $this->makeHsmLog(77);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->em->method('getRepository')->willReturn($repo);
         $this->em->method('persist');
         $this->em->method('flush');
@@ -1618,7 +1627,7 @@ class WebhookProcessorTest extends TestCase
 
         $log = $this->makeHsmLog(77);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->em->method('getRepository')->willReturn($repo);
         $this->em->method('persist');
         $this->em->method('flush');
@@ -1637,7 +1646,7 @@ class WebhookProcessorTest extends TestCase
     {
         $repo = $this->makeLeadRepo([]);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->em->method('getRepository')->willReturn($repo);
 
         $this->pointModel->expects($this->never())->method('triggerAction');
@@ -1647,7 +1656,7 @@ class WebhookProcessorTest extends TestCase
 
     public function testInboundWithoutFromFieldIsSkipped(): void
     {
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->em->expects($this->never())->method('getRepository');
 
         $this->pointModel->expects($this->never())->method('triggerAction');
@@ -1673,7 +1682,7 @@ class WebhookProcessorTest extends TestCase
             ->getMock();
         $repo->method('getLeadsByFieldValue')->willThrowException(new \RuntimeException('DB error'));
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->em->method('getRepository')->willReturn($repo);
 
         $result = $this->processor->process('+5511999999999', $this->makeInboundPayload('5511888888888'));
@@ -1688,7 +1697,7 @@ class WebhookProcessorTest extends TestCase
         $repo = $this->makeLeadRepo([$lead]);
         $log  = $this->makeHsmLog(77);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->em->method('getRepository')->willReturn($repo);
         $this->em->method('persist');
         $this->em->method('flush');
@@ -1721,7 +1730,7 @@ class WebhookProcessorTest extends TestCase
         $repo = $this->makeLeadRepo([$lead]);
         $log  = $this->makeHsmLog(77);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->em->method('getRepository')->willReturn($repo);
         $this->em->method('persist');
         $this->em->method('flush');
@@ -1740,7 +1749,7 @@ class WebhookProcessorTest extends TestCase
         $repo = $this->makeLeadRepo([$lead]);
         $log  = $this->makeHsmLog(77);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->em->method('getRepository')->willReturn($repo);
         $this->em->method('persist');
         $this->em->method('flush');
@@ -1765,7 +1774,7 @@ class WebhookProcessorTest extends TestCase
         $repo = $this->makeLeadRepo([$lead]);
         $log  = $this->makeHsmLog(77);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->em->method('getRepository')->willReturn($repo);
         $this->em->method('persist');
         $this->em->method('flush');
@@ -1784,7 +1793,7 @@ class WebhookProcessorTest extends TestCase
         $lead->method('getId')->willReturn(55);
         $repo = $this->makeLeadRepo([$lead]);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->em->method('getRepository')->willReturn($repo);
         $this->logRepository->method('findMostRecentForLead')->willReturn(null);
 
@@ -1799,7 +1808,7 @@ class WebhookProcessorTest extends TestCase
         $lead->method('getId')->willReturn(55);
         $repo = $this->makeLeadRepo([$lead]);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->em->method('getRepository')->willReturn($repo);
         $this->logRepository->method('findMostRecentForLead')
             ->with(55, $this->isInstanceOf(\DateTimeInterface::class))
@@ -1845,7 +1854,7 @@ class WebhookProcessorTest extends TestCase
         // Scenario B usa contactCache Hash; replied=true bloqueia antes de qualquer DB lookup
         $this->contactCache->method('isReplied')->with('5511888888888')->willReturn(true);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->em->expects($this->never())->method('getRepository');
         $this->pointModel->expects($this->never())->method('triggerAction');
 
@@ -1865,7 +1874,7 @@ class WebhookProcessorTest extends TestCase
         // setEx chamado 2x: chave de wamid de entrada (3600) + chave replied-phone (86400)
         $redis->expects($this->atLeastOnce())->method('setEx');
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->em->method('getRepository')->willReturn($repo);
         $this->em->method('persist');
         $this->em->method('flush');
@@ -1894,7 +1903,7 @@ class WebhookProcessorTest extends TestCase
         $redis = $this->createMock(\Redis::class);
         $redis->method('get')->willReturn(false);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->em->method('getRepository')->willReturn($repo);
         $this->em->method('persist');
         $this->em->method('flush');
@@ -1925,7 +1934,7 @@ class WebhookProcessorTest extends TestCase
         $redis = $this->createMock(\Redis::class);
         $redis->method('get')->willReturn(false);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->em->method('getRepository')->willReturn($repo);
         $this->em->method('persist');
         $this->em->method('flush');
@@ -1949,7 +1958,7 @@ class WebhookProcessorTest extends TestCase
         $redis->method('get')->willReturn(false);
         $redis->expects($this->never())->method('setEx');
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->em->method('getRepository')->willReturn($repo);
         $this->logRepository->method('findMostRecentForLead')->willReturn(null);
 
@@ -1967,7 +1976,7 @@ class WebhookProcessorTest extends TestCase
         $log  = $this->makeHsmLog(77);
 
         // sem redis override → redisDsn = '' → getRedis() retorna null → DB path normal
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->em->method('getRepository')->willReturn($repo);
         $this->em->method('persist');
         $this->em->method('flush');
@@ -1987,7 +1996,7 @@ class WebhookProcessorTest extends TestCase
         $redis = $this->createMock(\Redis::class);
         $redis->method('get')->willThrowException(new \RedisException('connection refused'));
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
 
         $result = (new WebhookProcessor(
             $this->numberRepository,
@@ -2019,7 +2028,7 @@ class WebhookProcessorTest extends TestCase
         $hsmLog  = $this->makeHsmLog(77);
 
         $this->leadModel->method('getEntity')->willReturn($lead);
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($log);
         $this->logRepository->method('findMostRecentForLead')->willReturn($hsmLog);
         $this->em->method('flush');
@@ -2057,7 +2066,7 @@ class WebhookProcessorTest extends TestCase
         $lead->method('getId')->willReturn(77);
         $hsmLog = $this->makeHsmLog(77);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->leadModel->method('getEntity')->with(77)->willReturn($lead);
         $this->logRepository->expects($this->once())
             ->method('findByWamid')
@@ -2087,7 +2096,7 @@ class WebhookProcessorTest extends TestCase
         $lead->method('getId')->willReturn(77);
         $hsmLog = $this->makeHsmLog(77);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->leadModel->method('getEntity')->with(77)->willReturn($lead);
         $this->logRepository->method('findByWamid')->with('wamid.original.hsm')->willReturn($hsmLog);
         $this->em->method('persist');
@@ -2109,7 +2118,7 @@ class WebhookProcessorTest extends TestCase
         $lead->method('getId')->willReturn(77);
         $hsmLog = $this->makeHsmLog(77);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->leadModel->method('getEntity')->willReturn($lead);
         $this->logRepository->method('findByWamid')->willReturn($hsmLog);
         $this->em->method('persist');
@@ -2125,7 +2134,7 @@ class WebhookProcessorTest extends TestCase
 
     public function testInboundContextIdNotFoundInRepoIsSkipped(): void
     {
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->with('wamid.unknown')->willReturn(null);
 
         $this->pointModel->expects($this->never())->method('triggerAction');
@@ -2142,7 +2151,7 @@ class WebhookProcessorTest extends TestCase
         $hsmLog = $this->makeHsmLog(77);
         $hsmLog->setDateReplied(new \DateTime('-1 hour'));
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($hsmLog);
 
         $this->pointModel->expects($this->never())->method('triggerAction');
@@ -2169,7 +2178,7 @@ class WebhookProcessorTest extends TestCase
         // setEx chamado 2x: chave de wamid de entrada (3600) + chave replied-contextId (86400)
         $redis->expects($this->atLeastOnce())->method('setEx');
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->leadModel->method('getEntity')->willReturn($lead);
         $this->logRepository->method('findByWamid')->willReturn($hsmLog);
         $this->em->method('persist');
@@ -2191,7 +2200,7 @@ class WebhookProcessorTest extends TestCase
             ['dialoghsm:replied:wamid.original.hsm', '1'],
         ]);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->expects($this->never())->method('findByWamid');
         $this->pointModel->expects($this->never())->method('triggerAction');
 
@@ -2208,7 +2217,7 @@ class WebhookProcessorTest extends TestCase
 
     public function testInboundAudioMessageIsSkipped(): void
     {
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->em->expects($this->never())->method('getRepository');
         $this->pointModel->expects($this->never())->method('triggerAction');
 
@@ -2217,7 +2226,7 @@ class WebhookProcessorTest extends TestCase
 
     public function testInboundStickerMessageIsSkipped(): void
     {
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->em->expects($this->never())->method('getRepository');
         $this->pointModel->expects($this->never())->method('triggerAction');
 
@@ -2226,7 +2235,7 @@ class WebhookProcessorTest extends TestCase
 
     public function testInboundImageMessageIsSkipped(): void
     {
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->pointModel->expects($this->never())->method('triggerAction');
 
         $this->processor->process('+5511999999999', $this->makeInboundPayload('5511888888888', 'image'));
@@ -2239,7 +2248,7 @@ class WebhookProcessorTest extends TestCase
         $repo = $this->makeLeadRepo([$lead]);
         $log  = $this->makeHsmLog(77);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->em->method('getRepository')->willReturn($repo);
         $this->em->method('persist');
         $this->em->method('flush');
@@ -2262,7 +2271,7 @@ class WebhookProcessorTest extends TestCase
         // chave de wamid de entrada → hit (bloqueia antes de qualquer lookup)
         $redis->method('get')->with('dialoghsm:inbound:wamid.inbound.abc')->willReturn('1');
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->em->expects($this->never())->method('getRepository');
         $this->pointModel->expects($this->never())->method('triggerAction');
 
@@ -2292,7 +2301,7 @@ class WebhookProcessorTest extends TestCase
         $this->contactCache->expects($this->atLeastOnce())
             ->method('markReplied');
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->em->method('getRepository')->willReturn($repo);
         $this->em->method('persist');
         $this->em->method('flush');
@@ -2316,7 +2325,7 @@ class WebhookProcessorTest extends TestCase
         $redis->method('get')->willReturn(false);
         $redis->expects($this->never())->method('setEx');
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->em->method('getRepository')->willReturn($repo);
         $this->logRepository->method('findMostRecentForLead')->willReturn(null);
 
@@ -2348,7 +2357,7 @@ class WebhookProcessorTest extends TestCase
                 ['+5544999067833', null],
             ]);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->leadModel->method('getEntity')->with(55)->willReturn($lead);
         $this->logRepository->method('findByWamid')->with('wamid.original')->willReturn($log);
         $this->em->method('persist');
@@ -2383,7 +2392,7 @@ class WebhookProcessorTest extends TestCase
                 return $phone === '5544999067833' || $phone === '+5544999067833' ? [$lead] : [];
             });
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->em->method('getRepository')->willReturn($repo);
         $this->em->method('persist');
         $this->em->method('flush');
@@ -2423,7 +2432,7 @@ class WebhookProcessorTest extends TestCase
                 return '44988291870' === $phone ? [$lead] : [];
             });
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->em->method('getRepository')->willReturn($repo);
         $this->em->method('persist');
         $this->em->method('flush');
@@ -2459,7 +2468,7 @@ class WebhookProcessorTest extends TestCase
                 return '4433221100' === $phone ? [$lead] : [];
             });
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->em->method('getRepository')->willReturn($repo);
         $this->em->method('persist');
         $this->em->method('flush');
@@ -2487,7 +2496,7 @@ class WebhookProcessorTest extends TestCase
 
         $repo = $this->makeLeadRepo([$lead]);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->em->method('getRepository')->willReturn($repo);
         $this->em->method('persist');
         $this->em->method('flush');
@@ -2519,7 +2528,7 @@ class WebhookProcessorTest extends TestCase
         $lead->method('getId')->willReturn(77);
         $hsmLog = $this->makeHsmLog(77);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->leadModel->method('getEntity')->with(77)->willReturn($lead);
         $this->logRepository->method('findByWamid')->with('wamid.original.hsm')->willReturn($hsmLog);
         $this->em->method('persist');
@@ -2563,7 +2572,7 @@ class WebhookProcessorTest extends TestCase
                 ['+5544999067833', null],
             ]);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->leadModel->method('getEntity')->with(55)->willReturn($lead);
         $this->logRepository->method('findByWamid')->with('wamid.hsm')->willReturn($log);
         $this->em->method('persist');
@@ -2599,7 +2608,7 @@ class WebhookProcessorTest extends TestCase
         $redis->method('get')->willReturn(false);
         $redis->method('setEx')->willReturn(true);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->leadModel->method('getEntity')->with(42)->willReturn($lead);
         $this->logRepository->method('findByWamid')->willReturn($hsmLog);
         $this->em->method('persist');
@@ -2634,7 +2643,7 @@ class WebhookProcessorTest extends TestCase
     {
         $hsmLog = new MessageLog(); // leadId null
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($hsmLog);
 
         $this->pointModel->expects($this->never())->method('triggerAction');
@@ -2653,7 +2662,7 @@ class WebhookProcessorTest extends TestCase
     {
         $hsmLog = $this->makeHsmLog(99);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willReturn($hsmLog);
         $this->leadModel->method('getEntity')->with(99)->willReturn(null);
 
@@ -2686,7 +2695,7 @@ class WebhookProcessorTest extends TestCase
         $this->logRepository->method('findByWamid')->with('wamid.stale')->willReturn(null);
 
         // Fallback DB: encontra lead pelo mobile e HSM recente
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->em->method('getRepository')->willReturn($repo);
         $this->em->method('persist');
         $this->em->method('flush');
@@ -2713,7 +2722,7 @@ class WebhookProcessorTest extends TestCase
         $this->contactCache->method('getLastWamid')->willReturn('wamid.sem.lead');
         $this->logRepository->method('findByWamid')->with('wamid.sem.lead')->willReturn($logSemLead);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->pointModel->expects($this->never())->method('triggerAction');
         $this->em->expects($this->never())->method('flush');
 
@@ -2732,7 +2741,7 @@ class WebhookProcessorTest extends TestCase
         $this->contactCache->method('getLastWamid')->willReturn('wamid.ja.respondido');
         $this->logRepository->method('findByWamid')->with('wamid.ja.respondido')->willReturn($log);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->pointModel->expects($this->never())->method('triggerAction');
         $this->em->expects($this->never())->method('flush');
 
@@ -2751,7 +2760,7 @@ class WebhookProcessorTest extends TestCase
         $this->logRepository->method('findByWamid')->with('wamid.lead.sumiu')->willReturn($log);
         $this->leadModel->method('getEntity')->with(88)->willReturn(null);
 
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->pointModel->expects($this->never())->method('triggerAction');
         $this->em->expects($this->never())->method('flush');
 
@@ -2760,7 +2769,7 @@ class WebhookProcessorTest extends TestCase
 
     public function testInboundDatabaseFailurePropagatesSoTheWebhookIsRedelivered(): void
     {
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willThrowException(new \Doctrine\DBAL\Exception('MySQL server has gone away'));
 
         // O controller transforma a exceção em 503 e a 360dialog reentrega; com 200 a resposta se perdia
@@ -2771,7 +2780,7 @@ class WebhookProcessorTest extends TestCase
 
     public function testInboundNonDatabaseFailureIsSwallowed(): void
     {
-        $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());
+        $this->numberRepository->method('findByPhoneNumber')->willReturn(self::registeredNumber());
         $this->logRepository->method('findByWamid')->willThrowException(new \RuntimeException('dado inesperado'));
 
         $this->assertSame(200, $this->processor->process('+5511999999999', $this->makeInboundPayloadWithContext('5511988887777', 'wamid.hsm')));
