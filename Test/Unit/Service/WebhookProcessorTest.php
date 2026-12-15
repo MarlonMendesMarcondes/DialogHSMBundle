@@ -155,6 +155,21 @@ class WebhookProcessorTest extends TestCase
         $this->assertSame(200, $this->processor->process('+5511999999999', $this->makePayload([])));
     }
 
+    public function testNumberCreatedWithTokenRefusesLegacyUrl(): void
+    {
+        $this->numberRepository->method('findByPhoneNumber')->willReturn((new WhatsAppNumber())->ensureWebhookToken());
+
+        $this->assertSame(404, $this->processor->process('+5511999999999', $this->makePayload([])));
+    }
+
+    public function testNumberCreatedWithTokenAcceptsItsTokenUrl(): void
+    {
+        $number = (new WhatsAppNumber())->ensureWebhookToken();
+        $this->numberRepository->method('findByPhoneNumber')->willReturn($number);
+
+        $this->assertSame(200, $this->processor->process('+5511999999999', $this->makePayload([]), $number->getWebhookToken()));
+    }
+
     public function testTokenUrlForNumberWithoutTokenIsRefused(): void
     {
         $this->numberRepository->method('findByPhoneNumber')->willReturn(new WhatsAppNumber());

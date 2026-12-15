@@ -53,6 +53,22 @@ class WhatsAppNumberModel extends FormModel implements AjaxLookupModelInterface
     }
 
     /**
+     * Número novo já é salvo com o token do webhook: até alguém registrar a URL na 360dialog,
+     * o webhook dele responde 404 em vez de aceitar a URL antiga sem token.
+     *
+     * @param WhatsAppNumber $entity
+     * @param bool           $unlock
+     */
+    public function saveEntity($entity, $unlock = true): void
+    {
+        if ($entity instanceof WhatsAppNumber && $this->isNewEntity($entity)) {
+            $entity->ensureWebhookToken();
+        }
+
+        parent::saveEntity($entity, $unlock);
+    }
+
+    /**
      * @param string $filter
      * @param int    $limit
      * @param int    $start

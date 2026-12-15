@@ -2,6 +2,9 @@
 
 Um bloco por dia, do mais novo para o mais antigo. Formato fixo: `## AAAA-MM-DD` e uma linha `- ` por mudança (a aba Atualizações da configuração do plugin lê este arquivo).
 
+## 2026-12-15
+- Segurança: número novo já é criado com o token do webhook. Até alguém clicar em "Registrar / Atualizar" (ou rodar `dialoghsm:webhook:register`), o webhook dele responde 404, em vez de aceitar a URL antiga sem token como antes. Números já cadastrados não mudam
+
 ## 2026-12-14
 - Telas do WhatsApp passam a respeitar o perfil do usuário (Configurações > Perfis > DialogHSM): números, mensagens, logs e painel exigem a permissão correspondente, e o menu some para quem não tem acesso. Usuários que não são administradores precisam ter as permissões marcadas no perfil para continuar usando essas telas
 - Removida a rota de depuração que alterava o status de um envio manualmente

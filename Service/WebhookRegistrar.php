@@ -96,7 +96,7 @@ class WebhookRegistrar
 
     public static function newToken(): string
     {
-        return bin2hex(random_bytes(24));
+        return WhatsAppNumber::newWebhookToken();
     }
 
     private function baseOf(string $url): ?string

@@ -532,4 +532,35 @@ class WhatsAppNumberTest extends TestCase
         $this->expectNotToPerformAssertions();
         WhatsAppNumber::loadMetadata($classMetadata);
     }
+
+    // =========================================================================
+    // Token do webhook gerado na criação
+    // =========================================================================
+
+    public function testEnsureWebhookTokenGeneratesTokenWithoutDate(): void
+    {
+        $number = (new WhatsAppNumber())->ensureWebhookToken();
+
+        $this->assertMatchesRegularExpression('/^[0-9a-f]{48}$/', (string) $number->getWebhookToken());
+        $this->assertNull($number->getWebhookTokenDate());
+    }
+
+    public function testEnsureWebhookTokenKeepsExistingToken(): void
+    {
+        $since  = new \DateTime('2026-12-14 18:00:00');
+        $number = (new WhatsAppNumber())->setWebhookToken(str_repeat('ab', 24), $since);
+
+        $number->ensureWebhookToken();
+
+        $this->assertSame(str_repeat('ab', 24), $number->getWebhookToken());
+        $this->assertSame($since, $number->getWebhookTokenDate());
+    }
+
+    public function testEachNewNumberGetsADifferentToken(): void
+    {
+        $this->assertNotSame(
+            (new WhatsAppNumber())->ensureWebhookToken()->getWebhookToken(),
+            (new WhatsAppNumber())->ensureWebhookToken()->getWebhookToken()
+        );
+    }
 }

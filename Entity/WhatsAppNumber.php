@@ -355,6 +355,25 @@ class WhatsAppNumber extends FormEntity
         return $this->webhookTokenDate;
     }
 
+    public static function newWebhookToken(): string
+    {
+        return bin2hex(random_bytes(24));
+    }
+
+    /**
+     * Número novo já nasce com token e sem data: a URL antiga (sem token) nunca é aceita para ele,
+     * porque a carência de transição conta a partir da data, e só número antigo a tem.
+     */
+    public function ensureWebhookToken(): self
+    {
+        if (null === $this->webhookToken) {
+            $this->webhookToken     = self::newWebhookToken();
+            $this->webhookTokenDate = null;
+        }
+
+        return $this;
+    }
+
     /**
      * Sem isChanged(): estado de sistema, gravado só depois que a 360dialog aceitou a URL com o token.
      */
