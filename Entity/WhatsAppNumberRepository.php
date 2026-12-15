@@ -63,6 +63,32 @@ class WhatsAppNumberRepository extends CommonRepository
         return array_values(array_filter(array_column($rows, 'q')));
     }
 
+    /**
+     * Números com o mesmo telefone, comparando só os dígitos. Usado pela validação de telefone único
+     * do cadastro (UniqueEntity); a instância tem poucos números, então a comparação é feita aqui.
+     *
+     * @param array{phoneNumber?: string|null} $criteria
+     *
+     * @return list<WhatsAppNumber>
+     */
+    public function findSamePhone(array $criteria): array
+    {
+        $digits = preg_replace('/\D/', '', (string) ($criteria['phoneNumber'] ?? ''));
+        if ('' === $digits) {
+            return [];
+        }
+
+        $numbers = $this->createQueryBuilder('wn')
+            ->andWhere('wn.phoneNumber IS NOT NULL')
+            ->getQuery()
+            ->getResult();
+
+        return array_values(array_filter(
+            $numbers,
+            static fn (WhatsAppNumber $number): bool => preg_replace('/\D/', '', (string) $number->getPhoneNumber()) === $digits
+        ));
+    }
+
     public function findByPhoneNumber(string $phoneNumber): ?WhatsAppNumber
     {
         $results = $this->createQueryBuilder('wn')

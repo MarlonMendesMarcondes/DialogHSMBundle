@@ -8,6 +8,7 @@ use Doctrine\ORM\Mapping as ORM;
 use Mautic\CoreBundle\Doctrine\Mapping\ClassMetadataBuilder;
 use Mautic\CoreBundle\Entity\FormEntity;
 use MauticPlugin\DialogHSMBundle\Api\ProviderUrl;
+use Symfony\Bridge\Doctrine\Validator\Constraints\UniqueEntity;
 use Symfony\Component\Validator\Constraints\Callback;
 use Symfony\Component\Validator\Constraints\Length;
 use Symfony\Component\Validator\Constraints\NotBlank;
@@ -151,6 +152,14 @@ class WhatsAppNumber extends FormEntity
 
         $metadata->addPropertyConstraint('name', new NotBlank(['message' => 'mautic.core.name.required']));
         $metadata->addPropertyConstraint('phoneNumber', new NotBlank(['message' => 'dialoghsm.number.phone.required']));
+        // O webhook é endereçado pelo telefone (/dialoghsm/webhook/{telefone}/{token}): o mesmo telefone em
+        // dois números da instância deixaria um deles sem webhook. Compara só os dígitos (+55 11... = 5511...).
+        $metadata->addConstraint(new UniqueEntity([
+            'fields'           => ['phoneNumber'],
+            'message'          => 'dialoghsm.number.phone.unique',
+            'repositoryMethod' => 'findSamePhone',
+            'errorPath'        => 'phoneNumber',
+        ]));
         $metadata->addPropertyConstraint('apiKey', new NotBlank(['message' => 'API Key is required.']));
         $metadata->addPropertyConstraint('apiKey', new Length([
             'min'        => 20,

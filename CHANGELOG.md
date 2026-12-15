@@ -3,6 +3,7 @@
 Um bloco por dia, do mais novo para o mais antigo. Formato fixo: `## AAAA-MM-DD` e uma linha `- ` por mudança (a aba Atualizações da configuração do plugin lê este arquivo).
 
 ## 2026-12-15
+- Cadastro do número recusa telefone que já está em outro número da instância, mesmo digitado em outro formato (com ou sem +, espaço ou traço): o webhook é endereçado pelo telefone, e dois números com o mesmo telefone deixariam um deles sem receber os status
 - Segurança: a checagem de endereço interno da URL da API e das mídias do header passa a recusar também as faixas que não são da internet pública, como CGNAT (100.64.0.0/10) e as de documentação e teste; antes só barrava as privadas, loopback e link-local
 - Formulário do número: a mensagem de erro de "Atualizar saldo" aparece como texto puro, em vez de ser interpretada como HTML
 - Compressão da imagem do header: antes de abrir a imagem, o worker confere se tem memória livre para ela; se não tiver, a imagem não é reduzida e a pré-validação a trata como imagem acima de 5 MB (igual a uma imagem grande demais para comprimir), em vez de o worker cair por falta de memória. Com a memória atual dos servidores (512 MB ou mais), nada muda
