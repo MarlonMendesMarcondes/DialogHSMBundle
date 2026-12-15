@@ -245,14 +245,15 @@
             headers: { 'X-Requested-With': 'XMLHttpRequest' },
             success: function (d) {
                 if (d.success) {
-                    var currency = (d.currency || '').toUpperCase();
+                    var currency = (d.currency || '').toUpperCase().replace(/[^A-Z]/g, '');
                     currentEl.innerHTML = '<strong>' + Number(d.balance).toFixed(2) + ' ' + currency + '</strong><br>'
                         + '<span class="text-muted">{{ 'dialoghsm.number.balance.updated_at'|trans }}: '
                         + new Date(d.balanceUpdatedAt).toLocaleString() + '</span>';
                     resultDiv.style.display = 'none';
                 } else {
                     resultDiv.className = 'alert alert-danger';
-                    resultDiv.innerHTML = '<strong>Erro:</strong> ' + d.error;
+                    resultDiv.innerHTML = '<strong>Erro:</strong> ';
+                    resultDiv.appendChild(document.createTextNode(d.error || ''));
                 }
             },
             error: function (x) {

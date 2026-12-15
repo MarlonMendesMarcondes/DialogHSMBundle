@@ -29,7 +29,7 @@ class MediaUrlCheckerTest extends TestCase
     private array $responses = [];
 
     /** @var array<string, string> host → IP */
-    private array $dns = ['midia.exemplo.com.br' => '203.0.113.10', 'cdn.exemplo.com.br' => '203.0.113.20'];
+    private array $dns = ['midia.exemplo.com.br' => '93.184.215.14', 'cdn.exemplo.com.br' => '93.184.215.20'];
 
     private MediaUrlChecker $checker;
 
@@ -172,6 +172,8 @@ class MediaUrlCheckerTest extends TestCase
         $this->assertNull($this->checker->check('image', 'https://interno.exemplo.com.br/a.png'));
         $this->assertNull($this->checker->check('image', 'https://127.0.0.1/a.png'));
         $this->assertNull($this->checker->check('image', 'https://169.254.169.254/latest/meta-data/a.png'));
+        // CGNAT (100.64.0.0/10) não é privado nem reservado para o PHP; só cai com FILTER_FLAG_GLOBAL_RANGE
+        $this->assertNull($this->checker->check('image', 'https://100.64.0.1/a.png'));
         $this->assertSame([], $this->calls);
     }
 
@@ -181,7 +183,7 @@ class MediaUrlCheckerTest extends TestCase
 
         $this->checker->check('image', self::URL);
 
-        $this->assertSame(['midia.exemplo.com.br:443:203.0.113.10'], $this->calls[0]['options']['curl'][\CURLOPT_RESOLVE]);
+        $this->assertSame(['midia.exemplo.com.br:443:93.184.215.14'], $this->calls[0]['options']['curl'][\CURLOPT_RESOLVE]);
         $this->assertFalse($this->calls[0]['options']['allow_redirects']);
         $this->assertSame('', $this->calls[0]['options']['proxy']);
     }
@@ -195,7 +197,7 @@ class MediaUrlCheckerTest extends TestCase
 
         $this->assertStringContainsString('8,58 MB', (string) $this->checker->check('image', self::URL));
         $this->assertSame('https://cdn.exemplo.com.br/x/banner.png', $this->calls[1]['url']);
-        $this->assertSame(['cdn.exemplo.com.br:443:203.0.113.20'], $this->calls[1]['options']['curl'][\CURLOPT_RESOLVE]);
+        $this->assertSame(['cdn.exemplo.com.br:443:93.184.215.20'], $this->calls[1]['options']['curl'][\CURLOPT_RESOLVE]);
     }
 
     public function testRedirectToPrivateAddressIsNotFollowed(): void

@@ -237,4 +237,29 @@ class HeaderImageCompressorTest extends TestCase
         // Só o cabeçalho de um PNG 10000×10000: o tamanho é lido sem decodificar a imagem.
         yield 'pixels demais'     => ["\x89PNG\r\n\x1a\n".pack('N', 13).'IHDR'.pack('NN', 10000, 10000)."\x08\x02\x00\x00\x00".pack('N', 0)];
     }
+
+    // =========================================================================
+    // Memória do worker: imagem que não cabe não é decodificada
+    // =========================================================================
+
+    public function testPhonePhotoFitsInA512MbWorker(): void
+    {
+        $this->assertTrue(HeaderImageCompressor::fitsInMemory(4000, 3000, '512M', 100 * 1_048_576));
+    }
+
+    public function testLargeImageDoesNotFitInA128MbWorker(): void
+    {
+        // 30 MP ≈ 150 MB só para decodificar
+        $this->assertFalse(HeaderImageCompressor::fitsInMemory(6000, 5000, '128M', 40 * 1_048_576));
+    }
+
+    public function testUnlimitedMemoryAlwaysFits(): void
+    {
+        $this->assertTrue(HeaderImageCompressor::fitsInMemory(6000, 5000, '-1', 400 * 1_048_576));
+    }
+
+    public function testGigabyteLimitIsUnderstood(): void
+    {
+        $this->assertTrue(HeaderImageCompressor::fitsInMemory(6000, 5000, '1G', 100 * 1_048_576));
+    }
 }

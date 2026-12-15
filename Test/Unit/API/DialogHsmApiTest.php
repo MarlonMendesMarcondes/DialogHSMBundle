@@ -987,6 +987,20 @@ class DialogHsmApiTest extends TestCase
         $this->assertStringContainsString('URL da API inválida', $result['error']);
     }
 
+    public function testBaseUrlWithHostnameThatResolvesToCgnatIsBlocked(): void
+    {
+        // CGNAT (100.64.0.0/10) não é privado nem reservado para o PHP; só cai com FILTER_FLAG_GLOBAL_RANGE
+        $this->mockClient->expects($this->never())->method('request');
+        $api = new DialogHSMApi($this->mockClient, $this->mockLogger, static fn (string $host): string => '100.64.0.1');
+
+        $result = $api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
+            'content' => 'template', 'language' => 'pt_BR',
+        ]);
+
+        $this->assertFalse($result['success']);
+        $this->assertStringContainsString('URL da API inválida', $result['error']);
+    }
+
     public function testBaseUrlWithUnresolvableHostnameIsBlocked(): void
     {
         // hostname não mapeado no stub → gethostbyname retorna o próprio hostname → falha de resolução

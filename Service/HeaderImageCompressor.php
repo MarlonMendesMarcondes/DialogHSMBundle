@@ -31,6 +31,9 @@ class HeaderImageCompressor
     // Acima disso o GD precisaria de centenas de MB para decodificar (~5 bytes por pixel).
     private const MAX_PIXELS = 30_000_000;
 
+    // Folga para a imagem redimensionada e o encode, além da decodificação.
+    private const MEMORY_MARGIN_BYTES = 32 * 1_048_576;
+
     // Imagem maior que isso nem é baixada.
     private const MAX_DOWNLOAD_BYTES = 50 * 1_048_576;
 
@@ -107,7 +110,8 @@ class HeaderImageCompressor
         }
 
         [$width, $height] = $info;
-        if ($width < 1 || $height < 1 || $width * $height > self::MAX_PIXELS) {
+        if ($width < 1 || $height < 1 || $width * $height > self::MAX_PIXELS
+            || !self::fitsInMemory($width, $height, (string) ini_get('memory_limit'), memory_get_usage())) {
             $this->logger->warning('DialogHSM: imagem do header grande demais para comprimir', ['url' => $url, 'width' => $width, 'height' => $height]);
 
             return null;
@@ -236,5 +240,36 @@ class HeaderImageCompressor
         }
 
         return $copyUrl;
+    }
+
+    /**
+     * A decodificação pelo GD usa ~5 bytes por pixel. Sem memória livre para isso (mais a folga),
+     * a imagem não é comprimida: um worker com memory_limit baixo não cai por causa dela.
+     */
+    public static function fitsInMemory(int $width, int $height, string $memoryLimit, int $memoryUsed): bool
+    {
+        $limit = self::toBytes($memoryLimit);
+        if ($limit <= 0) {
+            return true;
+        }
+
+        return $width * $height * 5 + self::MEMORY_MARGIN_BYTES <= $limit - $memoryUsed;
+    }
+
+    private static function toBytes(string $value): int
+    {
+        $value = trim($value);
+        if ('' === $value || '-1' === $value) {
+            return -1;
+        }
+
+        $number = (int) $value;
+
+        return match (strtolower(substr($value, -1))) {
+            'g'     => $number * 1_073_741_824,
+            'm'     => $number * 1_048_576,
+            'k'     => $number * 1024,
+            default => $number,
+        };
     }
 }

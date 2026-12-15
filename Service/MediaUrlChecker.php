@@ -280,7 +280,7 @@ class MediaUrlChecker
         $host = trim($host, '[]');
         $ip   = filter_var($host, FILTER_VALIDATE_IP) ? $host : ($this->hostnameResolver)($host);
 
-        if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+        if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE | FILTER_FLAG_GLOBAL_RANGE)) {
             return null;
         }
 
