@@ -6,6 +6,7 @@ namespace MauticPlugin\DialogHSMBundle\Form\Type;
 
 use Mautic\CoreBundle\Form\Type\YesNoButtonGroupType;
 use Mautic\UserBundle\Form\Type\UserListType;
+use MauticPlugin\DialogHSMBundle\Api\ProviderUrl;
 use MauticPlugin\DialogHSMBundle\MessageHandler\SendWhatsAppMessageHandler;
 use MauticPlugin\DialogHSMBundle\Pacing\PacedSettings;
 use MauticPlugin\DialogHSMBundle\Service\Changelog;
@@ -54,16 +55,15 @@ class ConfigAuthType extends AbstractType
 
         $builder->add(
             'base_url',
-            TextType::class,
+            ChoiceType::class,
             [
                 'label'      => 'dialoghsm.config.base_url',
                 'label_attr' => ['class' => 'control-label'],
                 'required'   => true,
-                'attr'       => [
-                    'class'       => 'form-control',
-                    'placeholder' => 'https://waba-v2.360dialog.io/messages',
-                ],
-                'data' => $data['base_url'] ?? 'https://waba-v2.360dialog.io/messages',
+                'attr'       => ['class' => 'form-control'],
+                'choices'    => ProviderUrl::choices(),
+                // Configuração salva vazia (ou com um endereço que saiu da lista) abre no padrão.
+                'data'       => ProviderUrl::isAllowed($data['base_url'] ?? null) ? rtrim((string) $data['base_url'], '/') : ProviderUrl::MESSAGES,
             ]
         );
 

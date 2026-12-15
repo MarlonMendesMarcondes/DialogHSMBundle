@@ -252,6 +252,21 @@ class DialogHSMApi
         $resolvedIp = null;
 
         if ($ssrfCheckEnabled) {
+            // Só os endereços da lista fixa (ProviderUrl): a chave vai no header, e um baseUrl antigo no banco
+            // (anterior à validação do formulário) não pode levá-la para outro servidor.
+            if (!ProviderUrl::isAllowed($url)) {
+                $this->logger->error('DialogHSM: URL da API fora da lista de endereços permitidos', ['host' => $baseHost]);
+
+                return [
+                    'success'     => false,
+                    'response'    => null,
+                    'error'       => 'URL da API fora da lista de endereços permitidos.',
+                    'http_status' => null,
+                    'wamid'       => null,
+                    'retryable'   => false,
+                ];
+            }
+
             // Valida o endpoint antes de fazer qualquer request (previne SSRF via baseUrl configurada).
             // resolveUrlSafely() resolve o hostname UMA vez; o IP é fixado via CURLOPT_RESOLVE abaixo
             // para que um DNS rebinding entre a validação e o request seja ineficaz.

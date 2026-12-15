@@ -8,8 +8,10 @@ use Mautic\CoreBundle\Form\EventListener\CleanFormSubscriber;
 use Mautic\CoreBundle\Form\EventListener\FormExitSubscriber;
 use Mautic\CoreBundle\Form\Type\FormButtonsType;
 use Mautic\CoreBundle\Form\Type\YesNoButtonGroupType;
+use MauticPlugin\DialogHSMBundle\Api\ProviderUrl;
 use MauticPlugin\DialogHSMBundle\Entity\WhatsAppNumber;
 use Symfony\Component\Form\AbstractType;
+use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
 use Symfony\Component\Form\Extension\Core\Type\PasswordType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\FormBuilderInterface;
@@ -76,15 +78,14 @@ class WhatsAppNumberType extends AbstractType
 
         $builder->add(
             'baseUrl',
-            TextType::class,
+            ChoiceType::class,
             [
-                'label'      => 'dialoghsm.number.base_url',
-                'label_attr' => ['class' => 'control-label'],
-                'attr'       => [
-                    'class'       => 'form-control',
-                    'placeholder' => 'dialoghsm.number.base_url.placeholder',
-                ],
-                'required' => false,
+                'label'       => 'dialoghsm.number.base_url',
+                'label_attr'  => ['class' => 'control-label'],
+                'attr'        => ['class' => 'form-control'],
+                'choices'     => ProviderUrl::choices(),
+                'placeholder' => 'dialoghsm.provider_url.plugin_default',
+                'required'    => false,
             ]
         );
 

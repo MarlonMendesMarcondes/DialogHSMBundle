@@ -10,7 +10,9 @@ use Mautic\UserBundle\Model\UserModel;
 use MauticPlugin\DialogHSMBundle\Form\Type\ConfigAuthType;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Form\FormFactoryInterface;
+use Symfony\Component\Form\Extension\Validator\ValidatorExtension;
 use Symfony\Component\Form\Forms;
+use Symfony\Component\Validator\Validation;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
@@ -64,6 +66,7 @@ class ConfigAuthTypeSubmitTest extends TestCase
             ->addType(new YesNoButtonGroupType())
             ->addType(new ButtonGroupType())
             ->addType(new UserListType($userModel))
+            ->addExtension(new ValidatorExtension(Validation::createValidator()))
             ->getFormFactory();
     }
 
@@ -144,5 +147,31 @@ class ConfigAuthTypeSubmitTest extends TestCase
         // do Symfony), não string vazia — aqui só confirmamos que o listener
         // não inventa um valor do nada quando nunca houve chave configurada.
         $this->assertNull($form->get('partner_api_key')->getData());
+    }
+
+    // =========================================================================
+    // base_url: só hosts da 360dialog ou da Meta (a chave da API vai no header)
+    // =========================================================================
+
+    public function testBaseUrlOutsideTheListIsRejected(): void
+    {
+        $form = $this->buildFormFactory()->create(ConfigAuthType::class, null, ['integration' => $this->makeIntegrationStub([])]);
+
+        $submitted             = $this->baseSubmittedData();
+        $submitted['base_url'] = 'https://atacante.example.com/messages';
+        $form->submit($submitted);
+
+        // Valor fora da lista de opções do select: o campo não aceita e o formulário fica inválido.
+        $this->assertFalse($form->get('base_url')->isSynchronized());
+        $this->assertFalse($form->isValid());
+    }
+
+    public function testDefaultBaseUrlIsAccepted(): void
+    {
+        $form = $this->buildFormFactory()->create(ConfigAuthType::class, null, ['integration' => $this->makeIntegrationStub([])]);
+
+        $form->submit($this->baseSubmittedData());
+
+        $this->assertCount(0, $form->get('base_url')->getErrors());
     }
 }

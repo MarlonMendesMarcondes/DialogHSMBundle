@@ -30,15 +30,13 @@ class DialogHsmApiTest extends TestCase
         return static function (string $host): string {
             return match ($host) {
                 // Endpoints legítimos de API
-                'api.360dialog.com'        => '1.2.3.4',
-                'waba-v2.360dialog.io'     => '1.2.3.5',
+                'waba-v2.360dialog.io'     => '1.2.3.4',
                 'graph.facebook.com'       => '1.2.3.6',
                 // CDNs de mídia usados nos testes de payload
                 'example.com'              => '1.2.3.7',
                 'cdn.example.com'          => '1.2.3.8',
                 // Alvos internos usados nos testes de SSRF
                 'internal.corp'            => '10.0.0.1',     // RFC1918
-                'evil-rebind.com'          => '172.16.0.1',   // RFC1918
                 // hostname desconhecido → gethostbyname retorna o próprio host (falha)
                 default                    => $host,
             };
@@ -70,7 +68,7 @@ class DialogHsmApiTest extends TestCase
         $mockResponse = new Response(200, [], json_encode(['messages' => [['id' => 'wamid.abc']]]));
         $this->mockClient->method('request')->willReturn($mockResponse);
 
-        $result = $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', [
+        $result = $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
             'content'  => 'nome_template',
             'language' => 'pt_BR',
             'vars'     => 'nome',
@@ -88,7 +86,7 @@ class DialogHsmApiTest extends TestCase
         $mockResponse = new Response(404, [], json_encode(['error' => ['message' => 'Not Found']]));
         $this->mockClient->method('request')->willReturn($mockResponse);
 
-        $result = $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', [
+        $result = $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
             'content'  => 'nome_template',
             'language' => 'pt_BR',
         ]);
@@ -103,7 +101,7 @@ class DialogHsmApiTest extends TestCase
         $mockResponse = new Response(500, [], json_encode(['error' => ['message' => 'Internal Server Error']]));
         $this->mockClient->method('request')->willReturn($mockResponse);
 
-        $result = $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', [
+        $result = $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
             'content'  => 'nome_template',
             'language' => 'pt_BR',
         ]);
@@ -115,12 +113,12 @@ class DialogHsmApiTest extends TestCase
 
     public function testSendMessageRequestException(): void
     {
-        $guzzleRequest = new GuzzleRequest('POST', 'https://api.360dialog.com/v1/messages');
+        $guzzleRequest = new GuzzleRequest('POST', 'https://waba-v2.360dialog.io/messages');
         $this->mockClient->method('request')->willThrowException(
             new RequestException('Network error', $guzzleRequest)
         );
 
-        $result = $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', [
+        $result = $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
             'content'  => 'nome_template',
             'language' => 'pt_BR',
         ]);
@@ -134,7 +132,7 @@ class DialogHsmApiTest extends TestCase
     {
         $this->mockClient->method('request')->willThrowException(new \Exception('Unexpected error'));
 
-        $result = $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', [
+        $result = $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
             'content'  => 'nome_template',
             'language' => 'pt_BR',
         ]);
@@ -149,7 +147,7 @@ class DialogHsmApiTest extends TestCase
         $mockResponse = new Response(400, [], 'Invalid JSON');
         $this->mockClient->method('request')->willReturn($mockResponse);
 
-        $result = $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', [
+        $result = $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
             'content'  => 'nome_template',
             'language' => 'pt_BR',
         ]);
@@ -174,7 +172,7 @@ class DialogHsmApiTest extends TestCase
                 return $mockResponse;
             });
 
-        $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', [
+        $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
             'content'     => 'nome_template',
             'language'    => 'pt_BR',
             'url_arquivo' => 'https://example.com/image.jpg',
@@ -197,7 +195,7 @@ class DialogHsmApiTest extends TestCase
                 return $mockResponse;
             });
 
-        $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', [
+        $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
             'content'     => 'nome_template',
             'language'    => 'pt_BR',
             'url_arquivo' => 'https://example.com/banner.png',
@@ -219,7 +217,7 @@ class DialogHsmApiTest extends TestCase
                 return $mockResponse;
             });
 
-        $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', [
+        $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
             'content'     => 'nome_template',
             'language'    => 'pt_BR',
             'url_arquivo' => 'https://example.com/video.mp4',
@@ -241,7 +239,7 @@ class DialogHsmApiTest extends TestCase
                 return $mockResponse;
             });
 
-        $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', [
+        $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
             'content'     => 'nome_template',
             'language'    => 'pt_BR',
             'url_arquivo' => 'https://example.com/contrato.pdf',
@@ -263,7 +261,7 @@ class DialogHsmApiTest extends TestCase
                 return $mockResponse;
             });
 
-        $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', [
+        $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
             'content'     => 'nome_template',
             'language'    => 'pt_BR',
             'url_arquivo' => 'https://example.com/arquivo.txt',
@@ -287,7 +285,7 @@ class DialogHsmApiTest extends TestCase
                 return $mockResponse;
             });
 
-        $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', [
+        $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
             'content'  => 'nome_template',
             'language' => 'pt_BR',
             'vars'     => 'nome, cidade',
@@ -315,7 +313,7 @@ class DialogHsmApiTest extends TestCase
                 return $mockResponse;
             });
 
-        $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', [
+        $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
             'content'      => 'nome_template',
             'language'     => 'pt_BR',
             'buttons'      => 'url, quick_reply',
@@ -342,7 +340,7 @@ class DialogHsmApiTest extends TestCase
                 return $mockResponse;
             });
 
-        $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', [
+        $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
             'content'            => 'nome_template',
             'language'           => 'pt_BR',
             'limited_time_offer' => '2024-12-31T23:59:59',
@@ -366,7 +364,7 @@ class DialogHsmApiTest extends TestCase
                 return $mockResponse;
             });
 
-        $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', [
+        $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
             'content'  => 'nome_template',
             'language' => 'pt_BR',
         ]);
@@ -386,7 +384,7 @@ class DialogHsmApiTest extends TestCase
                 return $mockResponse;
             });
 
-        $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', [
+        $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
             'content'            => 'nome_template',
             'language'           => 'pt_BR',
             'limited_time_offer' => '2025-06-01T00:00:00',
@@ -414,7 +412,7 @@ class DialogHsmApiTest extends TestCase
                 return $mockResponse;
             });
 
-        $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', [
+        $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
             'content'            => 'nome_template',
             'language'           => 'pt_BR',
             'url_arquivo'        => 'https://example.com/banner.jpg',
@@ -449,7 +447,7 @@ class DialogHsmApiTest extends TestCase
                 return $mockResponse;
             });
 
-        $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '+5511999999999', [
+        $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '+5511999999999', [
             'content' => 'template', 'language' => 'pt_BR',
         ]);
 
@@ -467,7 +465,7 @@ class DialogHsmApiTest extends TestCase
                 return $mockResponse;
             });
 
-        $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '5511999999999', [
+        $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '5511999999999', [
             'content' => 'template', 'language' => 'pt_BR',
         ]);
 
@@ -485,7 +483,7 @@ class DialogHsmApiTest extends TestCase
                 return $mockResponse;
             });
 
-        $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', [
+        $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
             'content' => 'template', 'language' => 'pt_BR',
         ]);
 
@@ -503,11 +501,11 @@ class DialogHsmApiTest extends TestCase
                 return $mockResponse;
             });
 
-        $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages/', '11999999999', [
+        $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages/', '11999999999', [
             'content' => 'template', 'language' => 'pt_BR',
         ]);
 
-        $this->assertEquals('https://api.360dialog.com/v1/messages', $capturedUrl);
+        $this->assertEquals('https://waba-v2.360dialog.io/messages', $capturedUrl);
     }
 
     // =========================================================================
@@ -516,6 +514,9 @@ class DialogHsmApiTest extends TestCase
 
     public function testMetaCloudUrlUsesAuthorizationBearerHeader(): void
     {
+        // Meta direto ainda não está na lista de endereços: o ramo do Bearer é coberto com a checagem desligada.
+        putenv('DIALOGHSM_DISABLE_SSRF_CHECK=1');
+
         $capturedHeaders = null;
         $mockResponse    = new Response(200, [], json_encode(['messages' => [['id' => 'wamid.abc']]]));
 
@@ -560,6 +561,9 @@ class DialogHsmApiTest extends TestCase
 
     public function testMetaCloudSuccessResponse(): void
     {
+        // Meta direto ainda não está na lista de endereços: o ramo do Bearer é coberto com a checagem desligada.
+        putenv('DIALOGHSM_DISABLE_SSRF_CHECK=1');
+
         $mockResponse = new Response(200, [], json_encode([
             'messaging_product' => 'whatsapp',
             'messages'          => [['id' => 'wamid.HBgN']],
@@ -580,6 +584,9 @@ class DialogHsmApiTest extends TestCase
 
     public function testMetaCloudHttpError401(): void
     {
+        // Meta direto ainda não está na lista de endereços: o ramo do Bearer é coberto com a checagem desligada.
+        putenv('DIALOGHSM_DISABLE_SSRF_CHECK=1');
+
         $mockResponse = new Response(401, [], json_encode([
             'error' => ['message' => 'Invalid OAuth access token', 'code' => 190],
         ]));
@@ -826,6 +833,9 @@ class DialogHsmApiTest extends TestCase
 
     public function testMetaCloudPayloadFormatIsIdenticalTo360dialog(): void
     {
+        // Meta direto ainda não está na lista de endereços: o ramo do Bearer é coberto com a checagem desligada.
+        putenv('DIALOGHSM_DISABLE_SSRF_CHECK=1');
+
         $payloadDialog = null;
         $payloadMeta   = null;
         $mockResponse  = new Response(200, [], json_encode(['messages' => [['id' => 'abc']]]));
@@ -869,7 +879,7 @@ class DialogHsmApiTest extends TestCase
                 return $mockResponse;
             });
 
-        $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', [
+        $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
             'content'     => 'template',
             'language'    => 'pt_BR',
             'url_arquivo' => 'http://example.com/image.jpg', // HTTP → rejeitado
@@ -889,7 +899,7 @@ class DialogHsmApiTest extends TestCase
                 return $mockResponse;
             });
 
-        $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', [
+        $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
             'content'     => 'template',
             'language'    => 'pt_BR',
             'url_arquivo' => 'not-a-url',
@@ -912,7 +922,7 @@ class DialogHsmApiTest extends TestCase
         ]);
 
         $this->assertFalse($result['success']);
-        $this->assertStringContainsString('URL da API inválida', $result['error']);
+        $this->assertStringContainsString('fora da lista de endereços permitidos', $result['error']);
         $this->assertNull($result['http_status']);
         $this->assertNull($result['wamid']);
     }
@@ -926,19 +936,19 @@ class DialogHsmApiTest extends TestCase
         ]);
 
         $this->assertFalse($result['success']);
-        $this->assertStringContainsString('URL da API inválida', $result['error']);
+        $this->assertStringContainsString('fora da lista de endereços permitidos', $result['error']);
     }
 
     public function testHttpSchemeBaseUrlIsBlocked(): void
     {
         $this->mockClient->expects($this->never())->method('request');
 
-        $result = $this->api->sendMessage('API_KEY', 'http://api.360dialog.com/messages', '11999999999', [
+        $result = $this->api->sendMessage('API_KEY', 'http://waba-v2.360dialog.io/messages', '11999999999', [
             'content' => 'template', 'language' => 'pt_BR',
         ]);
 
         $this->assertFalse($result['success']);
-        $this->assertStringContainsString('URL da API inválida', $result['error']);
+        $this->assertStringContainsString('fora da lista de endereços permitidos', $result['error']);
     }
 
     public function testLoopbackBaseUrlIsBlocked(): void
@@ -965,10 +975,11 @@ class DialogHsmApiTest extends TestCase
 
     public function testBaseUrlWithHostnameThatResolvesToPrivateIpIsBlocked(): void
     {
-        // "evil-rebind.com" → 172.16.0.1 via stub
+        // Endereço da lista cujo DNS passa a apontar para IP interno: a lista não dispensa a checagem do IP
         $this->mockClient->expects($this->never())->method('request');
+        $api = new DialogHSMApi($this->mockClient, $this->mockLogger, static fn (string $host): string => '172.16.0.1');
 
-        $result = $this->api->sendMessage('API_KEY', 'https://evil-rebind.com/api', '11999999999', [
+        $result = $api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
             'content' => 'template', 'language' => 'pt_BR',
         ]);
 
@@ -981,13 +992,43 @@ class DialogHsmApiTest extends TestCase
         // hostname não mapeado no stub → gethostbyname retorna o próprio hostname → falha de resolução
         $this->mockClient->expects($this->never())->method('request');
 
-        $result = $this->api->sendMessage('API_KEY', 'https://does-not-exist.invalid/api', '11999999999', [
+        $api = new DialogHSMApi($this->mockClient, $this->mockLogger, static fn (string $host): string => $host);
+
+        $result = $api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
             'content' => 'template', 'language' => 'pt_BR',
         ]);
 
         $this->assertFalse($result['success']);
         $this->assertTrue($result['retryable'], 'DNS sem resposta é instabilidade: precisa de retry, não falha definitiva.');
         $this->assertStringContainsString('DNS', $result['error']);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function urlsOutsideProviders(): iterable
+    {
+        yield 'servidor público qualquer' => ['https://atacante.example.com/messages'];
+        yield 'domínio parecido'          => ['https://waba-v2.360dialog.io.atacante.com/messages'];
+        yield 'sufixo sem ponto'          => ['https://evil360dialog.io/messages'];
+        yield 'usuário na URL'            => ['https://waba-v2.360dialog.io@atacante.com/messages'];
+        yield 'porta fora da padrão'      => ['https://waba-v2.360dialog.io:8443/messages'];
+    }
+
+    /**
+     * @dataProvider urlsOutsideProviders
+     */
+    public function testBaseUrlOutsideProvidersNeverReceivesTheKey(string $url): void
+    {
+        $this->mockClient->expects($this->never())->method('request');
+
+        $result = $this->api->sendMessage('API_KEY', $url, '11999999999', [
+            'content' => 'template', 'language' => 'pt_BR',
+        ]);
+
+        $this->assertFalse($result['success']);
+        $this->assertFalse($result['retryable']);
+        $this->assertStringContainsString('fora da lista de endereços permitidos', $result['error']);
     }
 
     public function testBlockedUrlIsNotRetryable(): void
@@ -1011,7 +1052,7 @@ class DialogHsmApiTest extends TestCase
             }))
             ->willReturn(new Response(200, [], json_encode(['messages' => [['id' => 'wamid.t']]])));
 
-        $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', [
+        $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
             'content' => 'template', 'language' => 'pt_BR',
         ]);
     }
@@ -1020,7 +1061,7 @@ class DialogHsmApiTest extends TestCase
     {
         $this->mockClient->expects($this->never())->method('request');
 
-        $result = $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', [
+        $result = $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
             'content' => 'template', 'language' => 'pt_BR', 'limited_time_offer' => 'não é uma data',
         ]);
 
@@ -1045,7 +1086,7 @@ class DialogHsmApiTest extends TestCase
                 return $mockResponse;
             });
 
-        $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', [
+        $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
             'content' => 'template', 'language' => 'pt_BR',
         ]);
 
@@ -1053,7 +1094,7 @@ class DialogHsmApiTest extends TestCase
         $resolveEntries = $capturedCurl[\CURLOPT_RESOLVE];
         $this->assertNotEmpty($resolveEntries);
         // Formato esperado: "hostname:porta:ip"
-        $this->assertEquals('api.360dialog.com:443:1.2.3.4', $resolveEntries[0]);
+        $this->assertEquals('waba-v2.360dialog.io:443:1.2.3.4', $resolveEntries[0]);
     }
 
     public function testCurlResolveUsesCorrectPortForDefaultHttps(): void
@@ -1077,7 +1118,7 @@ class DialogHsmApiTest extends TestCase
 
     public function testCurlResolveContainsResolvedIpNotHostname(): void
     {
-        // O IP no CURLOPT_RESOLVE deve ser o IP numérico (stub retorna 1.2.3.6), não o hostname
+        // O IP no CURLOPT_RESOLVE deve ser o IP numérico (stub retorna 1.2.3.4), não o hostname
         $capturedCurl = null;
         $mockResponse = new Response(200, [], json_encode(['messages' => [['id' => 'abc']]]));
 
@@ -1087,13 +1128,13 @@ class DialogHsmApiTest extends TestCase
                 return $mockResponse;
             });
 
-        $this->api->sendMessage('API_KEY', 'https://graph.facebook.com/v18.0/123/messages', '11999999999', [
+        $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
             'content' => 'template', 'language' => 'pt_BR',
         ]);
 
         $entry = $capturedCurl[\CURLOPT_RESOLVE][0] ?? '';
-        $this->assertStringEndsWith(':1.2.3.6', $entry, 'O valor deve terminar com o IP resolvido');
-        $this->assertStringNotContainsString('graph.facebook.com:graph.facebook.com', $entry);
+        $this->assertStringEndsWith(':1.2.3.4', $entry, 'O valor deve terminar com o IP resolvido');
+        $this->assertStringNotContainsString('waba-v2.360dialog.io:waba-v2.360dialog.io', $entry);
     }
 
     public function testSendMessageDoesNotFollowRedirectsNorUseProxy(): void
@@ -1109,7 +1150,7 @@ class DialogHsmApiTest extends TestCase
                 return $mockResponse;
             });
 
-        $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', [
+        $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
             'content' => 'template', 'language' => 'pt_BR',
         ]);
 
@@ -1126,7 +1167,7 @@ class DialogHsmApiTest extends TestCase
                 return new Response(302, ['Location' => 'https://internal.corp/roubar']);
             });
 
-        $result = $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', [
+        $result = $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
             'content' => 'template', 'language' => 'pt_BR',
         ]);
 
@@ -1149,7 +1190,7 @@ class DialogHsmApiTest extends TestCase
                 return $mockResponse;
             });
 
-        $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', [
+        $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
             'content' => 'template', 'language' => 'pt_BR',
         ]);
 
@@ -1171,7 +1212,7 @@ class DialogHsmApiTest extends TestCase
                 return $mockResponse;
             });
 
-        $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', [
+        $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
             'content'     => 'template',
             'language'    => 'pt_BR',
             'url_arquivo' => 'https://cdn.example.com/banner.jpg',
@@ -1192,7 +1233,7 @@ class DialogHsmApiTest extends TestCase
                 return $mockResponse;
             });
 
-        $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', [
+        $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
             'content'     => 'template',
             'language'    => 'pt_BR',
             'url_arquivo' => 'https://example.com/pasta/arquivo.pdf?v=2&token=abc',
@@ -1214,7 +1255,7 @@ class DialogHsmApiTest extends TestCase
                 return $mockResponse;
             });
 
-        $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', [
+        $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', [
             'content'     => 'template',
             'language'    => 'pt_BR',
             'url_arquivo' => 'https://example.com/imagem.jpg?v=3&cache=bust',
@@ -1238,7 +1279,7 @@ class DialogHsmApiTest extends TestCase
      */
     private function send(array $data): array
     {
-        return $this->api->sendMessage('API_KEY', 'https://api.360dialog.com/v1/messages', '11999999999', $data + [
+        return $this->api->sendMessage('API_KEY', 'https://waba-v2.360dialog.io/messages', '11999999999', $data + [
             'content'  => 'nome_template',
             'language' => 'pt_BR',
         ]);

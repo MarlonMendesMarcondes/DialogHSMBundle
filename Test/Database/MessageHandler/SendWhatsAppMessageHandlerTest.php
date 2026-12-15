@@ -131,8 +131,8 @@ class SendWhatsAppMessageHandlerTest extends DatabaseTestCase
         /** @var \Mautic\CoreBundle\Helper\EncryptionHelper $encryption */
         $encryption = $this->getService('mautic.helper.encryption');
 
-        // Chave cifrada como no banco de produção; baseUrl interno é recusado pela proteção de
-        // SSRF antes de qualquer conexão — prova que o handler usou o baseUrl do número.
+        // Chave cifrada como no banco de produção; baseUrl fora da lista de endereços é recusado
+        // antes de qualquer conexão — prova que o handler usou o baseUrl do número.
         $numberId = $this->createWhatsAppNumber([
             'api_key'  => 'ENC:'.$encryption->encrypt('CHAVE_REAL_DO_NUMERO'),
             'base_url' => 'https://127.0.0.1/messages',
@@ -159,6 +159,6 @@ class SendWhatsAppMessageHandlerTest extends DatabaseTestCase
         $this->assertFalse($result['success']);
         $this->assertNotSame('Número WhatsApp sem chave de API', $result['error']);
         $this->assertNotSame('Número WhatsApp desativado', $result['error']);
-        $this->assertStringContainsString('endereço interno', (string) $result['error']);
+        $this->assertStringContainsString('fora da lista de endereços permitidos', (string) $result['error']);
     }
 }

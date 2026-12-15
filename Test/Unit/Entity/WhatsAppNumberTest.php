@@ -563,4 +563,33 @@ class WhatsAppNumberTest extends TestCase
             (new WhatsAppNumber())->ensureWebhookToken()->getWebhookToken()
         );
     }
+
+    // =========================================================================
+    // baseUrl: só hosts da 360dialog ou da Meta
+    // =========================================================================
+
+    private function baseUrlViolations(?string $baseUrl): array
+    {
+        $validator = \Symfony\Component\Validator\Validation::createValidatorBuilder()->addMethodMapping('loadValidatorMetadata')->getValidator();
+
+        return array_map(
+            static fn ($v) => $v->getMessage(),
+            iterator_to_array($validator->validateProperty((new WhatsAppNumber())->setBaseUrl($baseUrl), 'baseUrl'))
+        );
+    }
+
+    public function testBaseUrlOutsideProvidersIsRejected(): void
+    {
+        $this->assertSame(['dialoghsm.number.base_url.not_allowed'], $this->baseUrlViolations('https://atacante.example.com/messages'));
+    }
+
+    public function testProviderBaseUrlIsAccepted(): void
+    {
+        $this->assertSame([], $this->baseUrlViolations('https://waba-v2.360dialog.io/marketing_messages'));
+    }
+
+    public function testEmptyBaseUrlIsAccepted(): void
+    {
+        $this->assertSame([], $this->baseUrlViolations(null));
+    }
 }

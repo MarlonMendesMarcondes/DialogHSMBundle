@@ -7,9 +7,12 @@ namespace MauticPlugin\DialogHSMBundle\Entity;
 use Doctrine\ORM\Mapping as ORM;
 use Mautic\CoreBundle\Doctrine\Mapping\ClassMetadataBuilder;
 use Mautic\CoreBundle\Entity\FormEntity;
+use MauticPlugin\DialogHSMBundle\Api\ProviderUrl;
+use Symfony\Component\Validator\Constraints\Callback;
 use Symfony\Component\Validator\Constraints\Length;
 use Symfony\Component\Validator\Constraints\NotBlank;
 use Symfony\Component\Validator\Constraints\Regex;
+use Symfony\Component\Validator\Context\ExecutionContextInterface;
 use Symfony\Component\Validator\Mapping\ClassMetadata;
 
 class WhatsAppNumber extends FormEntity
@@ -153,6 +156,11 @@ class WhatsAppNumber extends FormEntity
             'min'        => 20,
             'minMessage' => 'API Key is too short (minimum 20 characters). Please check and re-enter the key.',
         ]));
+        $metadata->addPropertyConstraint('baseUrl', new Callback(static function (?string $value, ExecutionContextInterface $context): void {
+            if (null !== $value && '' !== $value && ProviderUrl::isEnforced() && !ProviderUrl::isAllowed($value)) {
+                $context->buildViolation('dialoghsm.number.base_url.not_allowed')->addViolation();
+            }
+        }));
         $metadata->addPropertyConstraint('queueName', $queueNameRegex);
         $metadata->addPropertyConstraint('batchQueueName', $queueNameRegex);
     }

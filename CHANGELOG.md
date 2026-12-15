@@ -3,6 +3,8 @@
 Um bloco por dia, do mais novo para o mais antigo. Formato fixo: `## AAAA-MM-DD` e uma linha `- ` por mudança (a aba Atualizações da configuração do plugin lê este arquivo).
 
 ## 2026-12-15
+- Segurança: a URL da API do número e a da configuração do plugin deixam de ser texto livre e passam a ser escolhidas numa lista fixa ("360dialog — Marketing Messages" ou "360dialog — Mensagens"; no número, também "Usar o padrão da configuração do plugin"). Antes, quem podia editar o número conseguia apontar a URL para um servidor próprio e receber a chave da API no próximo envio. O envio também confere o endereço: um valor antigo fora da lista é recusado sem nova tentativa e sem levar a chave. Os endereços em uso continuam valendo sem nenhum ajuste; se a 360dialog mudar um endereço, a mudança vem numa atualização do plugin
+- Formulários do plugin: mensagens de validação (URL da API, nome da fila, telefone, número e template obrigatórios) passam a aparecer traduzidas; antes aparecia o código da mensagem
 - Segurança: número novo já é criado com o token do webhook. Até alguém clicar em "Registrar / Atualizar" (ou rodar `dialoghsm:webhook:register`), o webhook dele responde 404, em vez de aceitar a URL antiga sem token como antes. Números já cadastrados não mudam
 
 ## 2026-12-14
