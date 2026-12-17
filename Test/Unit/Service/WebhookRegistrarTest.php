@@ -22,6 +22,8 @@ class WebhookRegistrarTest extends TestCase
 
     private WebhookRegistrar $registrar;
 
+    private UrlGeneratorInterface $urlGenerator;
+
     /** @var list<string> */
     private array $registeredUrls = [];
 
@@ -41,7 +43,99 @@ class WebhookRegistrarTest extends TestCase
             return ['success' => true, 'action' => 'updated', 'message' => 'OK'];
         });
 
-        $this->registrar = new WebhookRegistrar($this->multiWebhook, $urlGenerator, $this->em);
+        $this->urlGenerator = $urlGenerator;
+        $this->registrar    = new WebhookRegistrar($this->multiWebhook, $urlGenerator, $this->em);
+    }
+
+    /**
+     * Registrador com o POST de teste trocado: devolve $reaches e guarda as URLs testadas.
+     *
+     * @param list<string> $probed
+     */
+    private function registrarProbing(bool $reaches, array &$probed): WebhookRegistrar
+    {
+        $registrar = $this->getMockBuilder(WebhookRegistrar::class)
+            ->setConstructorArgs([$this->multiWebhook, $this->urlGenerator, $this->em])
+            ->onlyMethods(['reachesThisInstance'])
+            ->getMock();
+        $registrar->method('reachesThisInstance')->willReturnCallback(static function (string $url) use ($reaches, &$probed): bool {
+            $probed[] = $url;
+
+            return $reaches;
+        });
+
+        return $registrar;
+    }
+
+    private function withOldDestination(): void
+    {
+        $this->multiWebhook->method('check')->willReturn(['enabled' => true, 'destinations' => [
+            ['name' => 'mautic', 'url' => 'https://dominio-antigo.cliente.br/dialoghsm/webhook/%2B5511911703871/'.str_repeat('ab', 24)],
+        ]]);
+    }
+
+    public function testNewInstanceAddressReplacesOldHostWhenItAnswersWithTheToken(): void
+    {
+        $this->withOldDestination();
+        $probed = [];
+        $number = $this->number()->setWebhookToken(str_repeat('ab', 24), new \DateTime('-3 days'));
+
+        $result = $this->registrarProbing(true, $probed)->register($number, 'https://mkt.cliente.educa.dev.br/');
+
+        $expected = 'https://mkt.cliente.educa.dev.br/dialoghsm/webhook/%2B5511911703871/'.str_repeat('ab', 24);
+        $this->assertSame([$expected], $probed, 'o teste usa a URL nova com o token gravado');
+        $this->assertSame([$expected], $this->registeredUrls);
+        $this->assertTrue($result['success']);
+        $this->assertStringContainsString('https://dominio-antigo.cliente.br → https://mkt.cliente.educa.dev.br', $result['message']);
+    }
+
+    public function testOldHostStaysWhenNewAddressDoesNotReachThisInstance(): void
+    {
+        $this->withOldDestination();
+        $probed = [];
+        $number = $this->number()->setWebhookToken(str_repeat('ab', 24), new \DateTime('-3 days'));
+
+        $result = $this->registrarProbing(false, $probed)->register($number, 'https://mkt.outra-instancia.br');
+
+        $this->assertCount(1, $probed);
+        $this->assertStringStartsWith('https://dominio-antigo.cliente.br/', $this->registeredUrls[0]);
+        $this->assertStringContainsString('mantido https://dominio-antigo.cliente.br', $result['message']);
+    }
+
+    public function testNumberWithoutTokenKeepsOldHostWithoutProbing(): void
+    {
+        $this->withOldDestination();
+        $probed = [];
+
+        $this->registrarProbing(true, $probed)->register($this->number(), 'https://mkt.cliente.educa.dev.br');
+
+        $this->assertSame([], $probed, 'token novo ainda não está na instância: o teste não provaria nada');
+        $this->assertStringStartsWith('https://dominio-antigo.cliente.br/', $this->registeredUrls[0]);
+    }
+
+    public function testSameHostIsNotProbed(): void
+    {
+        $this->withOldDestination();
+        $probed = [];
+        $number = $this->number()->setWebhookToken(str_repeat('ab', 24), new \DateTime('-3 days'));
+
+        $result = $this->registrarProbing(false, $probed)->register($number, 'https://Dominio-Antigo.cliente.br/');
+
+        $this->assertSame([], $probed);
+        $this->assertSame('OK', $result['message']);
+    }
+
+    public function testDryRunShowsTheAddressChangeWithoutRegistering(): void
+    {
+        $this->withOldDestination();
+        $probed = [];
+        $number = $this->number()->setWebhookToken(str_repeat('ab', 24), new \DateTime('-3 days'));
+
+        $result = $this->registrarProbing(true, $probed)->register($number, 'https://mkt.cliente.educa.dev.br', true);
+
+        $this->assertSame([], $this->registeredUrls);
+        $this->assertSame('https://mkt.cliente.educa.dev.br/dialoghsm/webhook/%2B5511911703871/••••', $result['url']);
+        $this->assertStringContainsString('Endereço trocado', $result['message']);
     }
 
     private function number(): WhatsAppNumber

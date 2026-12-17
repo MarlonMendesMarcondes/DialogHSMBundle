@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace MauticPlugin\DialogHSMBundle\Service;
 
 use Doctrine\ORM\EntityManagerInterface;
+use GuzzleHttp\Client;
+use GuzzleHttp\Exception\GuzzleException;
 use MauticPlugin\DialogHSMBundle\Entity\WhatsAppNumber;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
@@ -13,6 +15,11 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
  *
  * O token só é gravado depois que a 360dialog aceitou a URL nova: se o registro falhar, o número
  * continua na URL antiga (sem token) e nada se perde. Registrar de novo reaproveita o token.
+ *
+ * Quando o endereço da instância muda (site_url ou domínio de acesso novo), o registro troca o host da URL,
+ * mas só depois de confirmar que o endereço novo chega nesta instância: um POST vazio na URL com o token do
+ * número precisa responder 200. Sem essa confirmação (domínio que leva a outra instância, DNS ainda não
+ * propagado, número sem token) o host do destino atual fica.
  */
 class WebhookRegistrar
 {
@@ -25,15 +32,15 @@ class WebhookRegistrar
     ) {}
 
     /**
-     * @param string|null $fallbackBase esquema+host (ex.: https://mkt.cliente.com.br) usado quando a
-     *                                  360dialog ainda não tem destino "mautic" deste número; o host do
-     *                                  destino existente tem preferência, porque é o que a 360dialog já
-     *                                  alcança (o site_url de algumas instâncias aponta para outro domínio)
-     * @param bool        $dryRun       só calcula a URL, sem chamar a 360dialog nem gravar o token
+     * @param string|null $instanceBase esquema+host atual da instância (ex.: https://mkt.cliente.com.br): o
+     *                                  domínio da tela, no botão, ou o site_url, no comando. Usado quando a
+     *                                  360dialog ainda não tem destino "mautic" deste número, ou no lugar do
+     *                                  host desse destino quando o POST de teste confirma que chega aqui
+     * @param bool        $dryRun       só calcula a URL, sem chamar a 360dialog para registrar nem gravar o token
      *
      * @return array{success: bool, action: string, message: string, url: string, other_destinations: list<array{name: string, url: string}>}
      */
-    public function register(WhatsAppNumber $number, ?string $fallbackBase, bool $dryRun = false): array
+    public function register(WhatsAppNumber $number, ?string $instanceBase, bool $dryRun = false): array
     {
         // Número despublicado pode ter o mesmo telefone de um número ativo de outra instância (número que mudou
         // de instância): registrar daqui trocaria o token da URL que a outra instância recebe e ela recusaria os status.
@@ -60,20 +67,30 @@ class WebhookRegistrar
                 $others[] = ['name' => $name, 'url' => self::mask($url)];
             }
         }
-        $base ??= null !== $fallbackBase ? rtrim($fallbackBase, '/') : null;
+        $instanceBase = null !== $instanceBase ? rtrim($instanceBase, '/') : '';
+        $token        = $number->getWebhookToken() ?? self::newToken();
+        $note         = '';
+
+        if (null === $base) {
+            $base = '' !== $instanceBase ? $instanceBase : null;
+        } elseif ('' !== $instanceBase && 0 !== strcasecmp($base, $instanceBase)) {
+            // Só um token já gravado prova que o endereço novo é desta instância: ela responde 200 a ele.
+            if (null !== $number->getWebhookToken() && $this->reachesThisInstance($this->webhookUrl($instanceBase, $number, $token))) {
+                $note = sprintf('Endereço trocado: %s → %s', $base, $instanceBase);
+                $base = $instanceBase;
+            } else {
+                $note = sprintf('%s não respondeu por esta instância; mantido %s', $instanceBase, $base);
+            }
+        }
+
         if (null === $base || '' === $base) {
             return $this->result(false, 'base_url', 'Sem destino "mautic" na 360dialog e sem endereço da instância para montar a URL.', '', $others);
         }
 
-        $token = $number->getWebhookToken() ?? self::newToken();
-        $url   = $base.$this->urlGenerator->generate(
-            'mautic_dialoghsm_webhook_token',
-            ['phoneNumber' => $number->getPhoneNumber(), 'token' => $token],
-            UrlGeneratorInterface::ABSOLUTE_PATH
-        );
+        $url = $this->webhookUrl($base, $number, $token);
 
         if ($dryRun) {
-            return $this->result(true, 'dry_run', 'OK', self::mask($url), $others);
+            return $this->result(true, 'dry_run', '' !== $note ? $note : 'OK', self::mask($url), $others);
         }
 
         $result = $this->multiWebhookService->register($apiKey, $url);
@@ -83,7 +100,34 @@ class WebhookRegistrar
             $this->em->flush();
         }
 
-        return $this->result($result['success'], $result['action'], $result['message'], self::mask($url), $others);
+        $message = $result['success'] && '' !== $note ? $note : $result['message'];
+
+        return $this->result($result['success'], $result['action'], $message, self::mask($url), $others);
+    }
+
+    /**
+     * POST de webhook vazio (não altera nada): 200 só se a instância que atende o endereço tem este número com
+     * este token. Outra instância, ou o token errado, dá 404; DNS/TLS/timeout viram exceção.
+     */
+    protected function reachesThisInstance(string $url): bool
+    {
+        try {
+            $response = (new Client(['timeout' => 10, 'connect_timeout' => 5, 'allow_redirects' => false, 'http_errors' => false]))
+                ->post($url, ['json' => ['entry' => []]]);
+
+            return 200 === $response->getStatusCode();
+        } catch (GuzzleException) {
+            return false;
+        }
+    }
+
+    private function webhookUrl(string $base, WhatsAppNumber $number, string $token): string
+    {
+        return $base.$this->urlGenerator->generate(
+            'mautic_dialoghsm_webhook_token',
+            ['phoneNumber' => $number->getPhoneNumber(), 'token' => $token],
+            UrlGeneratorInterface::ABSOLUTE_PATH
+        );
     }
 
     /**

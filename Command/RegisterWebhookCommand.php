@@ -19,7 +19,8 @@ use Symfony\Component\Console\Style\SymfonyStyle;
  * Registra (ou atualiza) na 360dialog a URL do webhook com o token secreto de cada número.
  * Faz o mesmo que o botão "Registrar / Atualizar" do formulário do número, para todos de uma vez.
  *
- * O host da URL vem do destino "mautic" que a 360dialog já tem; sem ele, do site_url.
+ * O host da URL é o do site_url quando um POST de teste confirma que ele chega nesta instância (troca de
+ * domínio); senão fica o do destino "mautic" que a 360dialog já tem.
  * Rodar primeiro com --dry-run para conferir as URLs e os destinos extras a apagar.
  */
 #[AsCommand(
@@ -73,6 +74,9 @@ class RegisterWebhookCommand extends Command
 
             if ($result['success']) {
                 $io->writeln(sprintf('<info>OK</info> %s %s %s', $label, $result['action'], $result['url']));
+                if ('OK' !== $result['message']) {
+                    $io->writeln('  '.$result['message']);
+                }
             } else {
                 ++$failed;
                 $io->writeln(sprintf('<error>FALHA</error> %s [%s] %s', $label, $result['action'], $result['message']));

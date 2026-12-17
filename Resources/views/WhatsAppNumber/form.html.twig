@@ -209,6 +209,7 @@
                 if (d.success) {
                     var msg = '✓ <strong>' + esc(d.action) + '</strong>';
                     if (d.url) msg += '<br><code>' + esc(d.url) + '</code>';
+                    if (d.message && d.message !== 'OK') msg += '<br>' + esc(d.message);
                     var others = d.other_destinations || [];
                     if (others.length) {
                         msg += '<br><br><strong>{{ 'dialoghsm.number.webhook.other_destinations'|trans|e('js') }}</strong><ul style="margin:4px 0 0 0">';
