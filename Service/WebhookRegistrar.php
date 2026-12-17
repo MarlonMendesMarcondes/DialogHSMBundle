@@ -67,7 +67,8 @@ class WebhookRegistrar
                 $others[] = ['name' => $name, 'url' => self::mask($url)];
             }
         }
-        $instanceBase = null !== $instanceBase ? rtrim($instanceBase, '/') : '';
+        // Só esquema+host: o site_url de algumas instâncias vem com caminho (ex.: /index.php).
+        $instanceBase = null !== $instanceBase ? ($this->baseOf($instanceBase) ?? '') : '';
         $token        = $number->getWebhookToken() ?? self::newToken();
         $note         = '';
 

@@ -125,6 +125,19 @@ class WebhookRegistrarTest extends TestCase
         $this->assertSame('OK', $result['message']);
     }
 
+    public function testPathOfTheInstanceAddressIsIgnored(): void
+    {
+        $this->withOldDestination();
+        $probed = [];
+        $number = $this->number()->setWebhookToken(str_repeat('ab', 24), new \DateTime('-3 days'));
+
+        $result = $this->registrarProbing(false, $probed)->register($number, 'https://dominio-antigo.cliente.br/index.php');
+
+        $this->assertSame([], $probed, 'mesmo host com /index.php no site_url não é troca de domínio');
+        $this->assertSame('OK', $result['message']);
+        $this->assertStringStartsWith('https://dominio-antigo.cliente.br/dialoghsm/', $this->registeredUrls[0]);
+    }
+
     public function testDryRunShowsTheAddressChangeWithoutRegistering(): void
     {
         $this->withOldDestination();

@@ -3,7 +3,7 @@
 Um bloco por dia, do mais novo para o mais antigo. Formato fixo: `## AAAA-MM-DD` e uma linha `- ` por mudança (a aba Atualizações da configuração do plugin lê este arquivo).
 
 ## 2026-12-17
-- Troca de domínio da instância: "Registrar / Atualizar" (e o comando `dialoghsm:webhook:register`) passa a trocar o endereço da URL do webhook na 360dialog para o domínio novo, o da tela no botão ou o site_url no comando. Antes ficava o endereço antigo, e com o domínio antigo desligado os status e respostas paravam de chegar. A troca só acontece se o domínio novo responder por esta instância (um teste vazio na URL com o token do número); senão fica o endereço atual e a tela avisa
+- Troca de domínio da instância: "Registrar / Atualizar" (e o comando `dialoghsm:webhook:register`) passa a trocar o endereço da URL do webhook na 360dialog para o domínio novo, o da tela no botão ou o site_url no comando. Antes ficava o endereço antigo, e com o domínio antigo desligado os status e respostas paravam de chegar. A troca só acontece se o domínio novo responder por esta instância (um teste vazio na URL com o token do número); senão fica o endereço atual e a tela avisa. O caminho do site_url (ex.: /index.php) é ignorado: vale só o domínio
 
 ## 2026-12-15
 - Cadastro do número recusa telefone que já está em outro número da instância, mesmo digitado em outro formato (com ou sem +, espaço ou traço): o webhook é endereçado pelo telefone, e dois números com o mesmo telefone deixariam um deles sem receber os status
